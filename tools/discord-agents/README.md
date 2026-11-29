@@ -62,7 +62,7 @@ AI 用のロールは、誰にも付けないメンション専用のロール�
 2. 中継の Worker の変数 `AGENTS` に `{"ロールID": {"name": "ひろしのAI", "owner": "持ち主のユーザーID", "repo": "持ち主/リポジトリ"}}` を足す
 3. コネクタ（受け取り箱）の変数 `DISCORD_AI_ROLES` に `{"持ち主のユーザーID": "ロールID"}` を足す
 
-中継の Worker には、ほかに `DISCORD_GUILD_ID`・`DISCORD_CHANNELS`・`PUBLIC_URL`（中継自身の URL）・`GITHUB_APP_ID` の変数、`DISCORD_BOT_TOKEN`・`GITHUB_APP_PRIVATE_KEY` の Secret、`STATE` の KV、毎分の Cron トリガーが要ります。GitHub アプリ「Commons Agents」の権限は Contents の Read and write だけです（repository_dispatch を送るのに GitHub が求める権限）。
+中継の Worker には、ほかに `DISCORD_GUILD_ID`・`PUBLIC_URL`（中継自身の URL）・`GITHUB_APP_ID` の変数、`DISCORD_BOT_TOKEN`・`GITHUB_APP_PRIVATE_KEY` の Secret、`STATE` の KV、毎分の Cron トリガーが要ります。見るチャンネルは名前で絞らず、Discord のボットの権限で決めます（見せたくないチャンネルは、そのチャンネルの権限でボットを外す）。GitHub アプリ「Commons Agents」の権限は Contents の Read and write だけです（repository_dispatch を送るのに GitHub が求める権限）。
 
 ## 置き直し方
 

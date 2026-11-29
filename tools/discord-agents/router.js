@@ -14,7 +14,6 @@
 //
 // 設定（Worker の設定画面。リポジトリには ID や鍵を書かない）
 //   変数    DISCORD_GUILD_ID     コモンズの Discord サーバーのID
-//   変数    DISCORD_CHANNELS     見るチャンネル名のカンマ区切り（その中のスレッドも見る）
 //   変数    AGENTS               JSON {"ロールID": {"name": "ひろしのAI", "owner": "持ち主のユーザーID", "repo": "owner/repo"}}
 //   Secret  DISCORD_BOT_TOKEN    ボット「コモンズのAI」の鍵
 //   変数    GITHUB_APP_ID        コモンズの GitHub アプリ（Commons Agents）の App ID
@@ -28,7 +27,6 @@
 //   Durable Object GATEWAY       常時接続の係（クラス Gateway）
 //   変数    SIEVE                （任意）JSON {"channel": "提案", "repo": "commons-ground/winegrowers"}。
 //                                あれば篩の入り口を受け持つ。そのリポジトリにも Commons Agents アプリを入れておく。
-//                                channel は DISCORD_CHANNELS にも入れておく
 //   変数    DISCORD_PUBLIC_KEY   Discord のコマンドの受け口（/interactions）で署名を確かめる公開キー（interactions.js）
 //   変数    COMMANDS_REPO        コマンドを渡す先のリポジトリ（例 commons-ground/winegrowers）
 //   変数    HEALTH_CHANNEL       （任意）健康診断の知らせ先のチャンネル名。既定は「お知らせ」
@@ -484,9 +482,9 @@ async function seen(env, ch, m) {
 }
 
 async function watchedChannels(env) {
-  const names = new Set((env.DISCORD_CHANNELS || "").split(",").map((s) => s.trim()).filter(Boolean));
+  // 見る範囲は Discord のボットの権限で決める（名前の一覧で絞ると、チャンネルの名前を変えたときに見えなくなるため）
   const list = await discord(env, "GET", `/guilds/${env.DISCORD_GUILD_ID}/channels`);
-  const chans = list.filter((c) => [0, 5].includes(c.type) && (!names.size || names.has(c.name)));
+  const chans = list.filter((c) => [0, 5].includes(c.type));
   const ids = new Set(chans.map((c) => c.id));
   const threads = (await discord(env, "GET", `/guilds/${env.DISCORD_GUILD_ID}/threads/active`)).threads.filter((t) =>
     ids.has(t.parent_id),
