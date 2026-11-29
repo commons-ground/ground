@@ -45,6 +45,16 @@
 | Anthropic「[Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents)」 | AI に渡す文脈も、効くものだけの最小の集まりがよい | page-types.md「作業の指示書」の後半。作業者向けでも、効くものだけにする | 開いた |
 | [Diátaxis](https://diataxis.fr/) | 文書は読み手の必要で 4 種類（学ぶ・作業する・調べる・理解する）に分かれる | 3「1ページに役割を1つ」。page-types.md の7種類はこの4分類そのものではなく、よく書く資料から選んだ | 開いた |
 
+## Notion で本文と HTML を組み合わせる
+
+`references/notion.md` の決まりは、研究ではなく、実際のページでの経験から来ている。
+
+- 本文の丸写しを HTML に置くと、片方だけ直されて食い違った。同じ話題の図を新しく作り直すと、どちらが正しいか分からなくなった
+- Notion の Mermaid は図が小さくて読みにくく、HTML ブロックの図に置き換えた
+- 3列の段組にコールアウトを入れると、狭い画面で文字が1字ずつ縦に並んだ
+- HTML ブロックの表示幅は、約520pxと約700pxの2つの実測がある
+- HTML ブロックの中の言葉が Notion の検索に当たるかは、確かめていない。当たらないものとして決まりを書いた
+
 ## 通説だが、このスキルでは採らなかったもの
 
 - **「項目は 7 個まで」**：Cowan によれば実際は 3〜5 個。このスキルでは 5 を上限にした
