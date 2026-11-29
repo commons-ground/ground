@@ -1,5 +1,5 @@
 {
-  "_説明": "鍵の台帳。値は書かない。中継（tools/discord-agents/router.js）の健康診断が毎日読み、期限の14日前から #スキルの相談 に知らせる。期限が無い・分からない鍵は expires を null にする。鍵を作り直したら expires を書き換える。",
+  "_説明": "鍵の台帳。値は書かない。中継（tools/discord-agents/router.js）の健康診断が毎日読み、期限の14日前から #お知らせ に知らせる。期限が無い・分からない鍵は expires を null にする。鍵を作り直したら expires を書き換える。",
   "keys": [
     {
       "name": "winegrowers の ANTHROPIC_API_KEY",
