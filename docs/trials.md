@@ -10,7 +10,7 @@
 | 入れた日 | 何を | 出どころ | 場所 | 見直し | 状態 |
 | --- | --- | --- | --- | --- | --- |
 | 2026-11-24 | 会議・Discord・会話から改善を拾って入れる（core の harvest） | 参加者の打ち合わせ | ground `plugins/core/skills/harvest` | 2027-01-15 | 試行中 |
-| 2026-11-24 | 各自の Claude から Discord を読み書きし、作ったものを知らせる（core の commons-chat） | 参加者の打ち合わせ | ground `plugins/core/skills/commons-chat` | 2027-01-15 | 試行中 |
+| 2026-11-24 | 各自の Claude から Discord を読み書きし、作ったものを知らせる（place の commons-chat、コネクタから届く） | 参加者の打ち合わせ | ground `plugins/place/skills/commons-chat` | 2027-01-15 | 試行中 |
 | 2026-11-24 | スキルに加えて、知識とアプリも共有する（propose-change の7、`docs/apps/`） | 参加者の打ち合わせ | ground `plugins/core/skills/propose-change` | 2027-01-15 | 試行中 |
 | 2026-11-24 | GitHub につないでいない人の提案を Discord の「〔提案〕」で受ける | 参加者の打ち合わせ | ground `plugins/core/skills/propose-change`・`commons-chat` | 2027-01-15 | 試行中 |
 | 2026-11-24 | はじめかたに「Discord に入り、入口を Discord でログインしてつなぐ」を足す | 参加者の打ち合わせ | ground `docs/getting-started.md`・`docs/index.html` | 2027-01-15 | 試行中 |
@@ -24,3 +24,4 @@
 | 2026-11-24 | 自動で動く仕組みは「出来事 → すでにある見回りへの相乗り → 新しい定期実行」の順で起こし方を選ぶ（making-skills の7） | 世話役 | ground `plugins/core/skills/making-skills` | 2027-01-15 | 試行中 |
 | 2026-11-25 | Discord で `@コモンズのAI` とメンションしても、`/ai` と同じ AI が返信で答える（中継の毎分の見回りに相乗り。篩のカード winegrowers#16） | 参加者（Discord） | ground `tools/discord-agents/router.js`・`tools/discord-ai-member/run.py` | 2027-01-15 | 試行中 |
 | 2026-11-26 | Claude Code の装置を ground に返し・取り込む仕組み（apparatus の growth-loop）と、最初の取り込み（core の grounding・premise-doubt・step-fidelity・expert-questions と writing-for-humans への追記、apparatus の adr-authoring と hook 2本）。返すときは人が「はい」と言ってから出し、hook は門番が人に回す。最初のリポジトリは当面「返すだけ」（取り込まない） | 世話役の依頼 | ground `plugins/apparatus`・`plugins/core`・`docs/apparatus.md` | 2027-01-15 | 試行中 |
+| 2026-11-29 | 場の作法（commons-chat・knowledge-qa）を、マーケットプレイスでなくコモンズの入口（コネクタ）から道具と一緒に配る（Skills over MCP、プラグイン `place`） | 世話役 | ground `plugins/place`・`docs/plugins-and-schemas.md` の5、winegrowers `plugins/place`・`servers/commons-mcp/skills.json` | 2027-01-15 | 試行中 |
