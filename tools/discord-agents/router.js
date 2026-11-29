@@ -162,12 +162,24 @@ async function healthCheck(env) {
   await part("prs", () => checkPulls());
   await part("guard", () => checkGuardRan());
   await part("trials", () => checkTrials(date));
+  await part("gateway", () => checkGateway(env));
   if (!found.length) return;
   const name = env.HEALTH_CHANNEL || "スキルの相談";
   const ch = (await discord(env, "GET", `/guilds/${env.DISCORD_GUILD_ID}/channels`)).find((c) => c.type === 0 && c.name === name);
   if (!ch) return console.log(`health: channel ${name} not found`);
   const text = [`🩺 きょうの健康診断：気になるところが ${found.length} 件あったよ`, ...found.map((f) => `- ${f}`)].join("\n");
   await discord(env, "POST", `/channels/${ch.id}/messages`, { content: text.slice(0, 1900), allowed_mentions: { parse: [] } });
+}
+
+// 常時接続のつなぎ直しが多すぎないか（Discord は1日約1000回でボットの鍵を作り直してしまう）
+async function checkGateway(env) {
+  if (!env.GATEWAY) return [];
+  const s = await env.GATEWAY.get(env.GATEWAY.idFromName("discord")).stats();
+  const out = [];
+  if (s.fatal?.startsWith("close:")) out.push(`🔌 Discord の常時接続が止まってる（${s.fatal}）。ボットの鍵が違うかも。いまは毎分の見回りだけで動いてるよ`);
+  else if (s.fatal?.startsWith("connects:")) out.push(`🔌 Discord に今日 ${s.connects} 回つなぎ直して上限で止めた。つなぎ直しの不具合かも。いまは毎分の見回りだけで動いてるよ`);
+  else if (s.connects > 20) out.push(`🔌 Discord に今日もう ${s.connects} 回つなぎ直してる。ふだんは数回なので様子を見てね`);
+  return out;
 }
 
 const daysUntil = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
@@ -277,6 +289,14 @@ async function dispatchRepo(env, repo, payload) {
 // 切れたら毎分の見回りが ensure() で起こし直し、その間の取りこぼしは見回りが拾う。
 const GATEWAY_URL = "https://gateway.discord.gg/?v=10&encoding=json";
 const INTENTS = (1 << 0) | (1 << 9) | (1 << 10) | (1 << 15); // GUILDS, GUILD_MESSAGES, GUILD_MESSAGE_REACTIONS, MESSAGE_CONTENT
+// つなぎ直しの歯止め。Discord は1日に約1000回つなぐとボットの鍵を勝手に作り直す（2026-11-29 に実際に起きた）。
+// 1日（日本時間）につなぐ回数がこれを超えたら、その日は常時接続をあきらめ、毎分の見回り（poll）だけで動く
+const MAX_CONNECTS_PER_DAY = 100;
+// 切れたあとの待ち時間：3秒から倍々で、最長5分。READY / RESUMED で元に戻す
+const BACKOFF_MIN = 3000;
+const BACKOFF_MAX = 5 * 60 * 1000;
+// つなぎ直しても同じ結果になる閉じ方（鍵が違う・intent が足りない など）。鍵を入れ直すと Worker ごと起動し直すので、それまで止める
+const FATAL_CLOSE = [4004, 4010, 4011, 4012, 4013, 4014];
 
 export class Gateway extends DurableObject {
   constructor(ctx, env) {
@@ -289,38 +309,88 @@ export class Gateway extends DurableObject {
     this.lastAck = 0;
     this.channels = new Map();
     this.channelsAt = 0;
+    this.connecting = null; // つないでいる最中の Promise（同時に2本つながないため）
+    this.retryTimer = null; // つなぎ直しの予約（予約は常に1つだけ）
+    this.failures = 0;
+    this.fatal = null;
   }
 
   // 毎分の見回りから呼ばれる。つながっていなければつなぐ。生きていれば alive: true
   async ensure() {
     const fresh = this.ws && Date.now() - this.lastAck < 3 * 60 * 1000;
-    if (!fresh) await this.connect();
+    // つなぎ直しを予約済み・つないでいる最中・鍵が通らない・今日の上限に達した、のどれかなら見回りからは触らない
+    if (!fresh && !this.retryTimer && !this.connecting && !this.fatal) await this.connect().catch((e) => console.log(`gateway connect: ${e.message}`));
     return { alive: Boolean(fresh) };
   }
 
-  async connect() {
-    try {
-      this.ws?.close();
-    } catch {}
+  // 健康診断から呼ばれる
+  async stats() {
+    const day = jstNow().date;
+    return { day, connects: (await this.ctx.storage.get(`connects:${day}`)) || 0, fatal: this.fatal, alive: Boolean(this.ws) };
+  }
+
+  connect() {
+    if (!this.connecting) this.connecting = this.open().finally(() => (this.connecting = null));
+    return this.connecting;
+  }
+
+  async open() {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    // 今日の回数を数え、上限を超えていたらつながない
+    const day = jstNow().date;
+    const key = `connects:${day}`;
+    const n = ((await this.ctx.storage.get(key)) || 0) + 1;
+    await this.ctx.storage.put(key, n);
+    if (n > MAX_CONNECTS_PER_DAY) {
+      if (n === MAX_CONNECTS_PER_DAY + 1) console.log(`gateway: ${day} は ${MAX_CONNECTS_PER_DAY} 回つないだので、きょうは見回りだけで動く`);
+      this.fatal = `connects:${day}`;
+      return;
+    }
+    // 古い接続は「もう自分のものではない」印を付けてから閉じる（閉じた知らせで、またつなぎ直さないように）
+    const old = this.ws;
+    this.ws = null;
     clearInterval(this.beat);
+    try {
+      old?.close(1000, "replaced");
+    } catch {}
     const url = (this.session && this.resumeUrl ? this.resumeUrl + "/?v=10&encoding=json" : GATEWAY_URL).replace("wss://", "https://");
     const res = await fetch(url, { headers: { Upgrade: "websocket" } });
     const ws = res.webSocket;
-    if (!ws) throw new Error(`gateway: ${res.status}`);
+    if (!ws) {
+      this.scheduleRetry();
+      throw new Error(`gateway: ${res.status}`);
+    }
     ws.accept();
     this.ws = ws;
     this.lastAck = Date.now();
-    ws.addEventListener("message", (e) => this.ctx.waitUntil(this.onMessage(e.data).catch((err) => console.log(`gateway msg: ${err.message}`))));
+    ws.addEventListener("message", (e) => {
+      if (this.ws !== ws) return; // 入れ替えたあとの古い接続の知らせは捨てる
+      this.ctx.waitUntil(this.onMessage(e.data).catch((err) => console.log(`gateway msg: ${err.message}`)));
+    });
     ws.addEventListener("close", (e) => {
       console.log(`gateway closed: ${e.code}`);
+      // 自分で入れ替えた古い接続が閉じただけなら、何もしない（以前はここでまたつなぎ直し、3秒ごとに永遠につなぎ続けた）
+      if (this.ws !== ws) return;
+      this.ws = null;
       clearInterval(this.beat);
-      if (this.ws === ws) this.ws = null;
-      // 4004（鍵が違う）・4014（権限が足りない）などは、つなぎ直しても同じなので見回りに任せる
-      if (e.code < 4000 || [4000, 4007, 4009].includes(e.code)) {
-        if (e.code === 4007 || e.code === 4009) this.session = null;
-        this.ctx.waitUntil(new Promise((r) => setTimeout(r, 3000)).then(() => this.connect()).catch(() => {}));
+      if (FATAL_CLOSE.includes(e.code)) {
+        this.fatal = `close:${e.code}`;
+        return;
       }
+      if (e.code === 4007 || e.code === 4009) this.session = null;
+      this.scheduleRetry();
     });
+  }
+
+  scheduleRetry() {
+    if (this.retryTimer) return;
+    const wait = Math.min(BACKOFF_MIN * 2 ** this.failures, BACKOFF_MAX);
+    this.failures++;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      this.connect().catch((e) => console.log(`gateway retry: ${e.message}`));
+    }, wait);
   }
 
   send(op, d) {
@@ -350,6 +420,10 @@ export class Gateway extends DurableObject {
         this.session = p.d.session_id;
         this.resumeUrl = p.d.resume_gateway_url;
         this.lastAck = Date.now();
+        this.failures = 0;
+      } else if (p.t === "RESUMED") {
+        this.lastAck = Date.now();
+        this.failures = 0;
       } else if (p.t === "MESSAGE_CREATE" || p.t === "MESSAGE_UPDATE") {
         await this.onDiscordMessage(p.t, p.d);
       } else if (p.t === "MESSAGE_REACTION_ADD") {
