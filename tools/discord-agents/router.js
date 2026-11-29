@@ -77,6 +77,8 @@ export default {
         if (!r.ok) await notifyFail(payload, failText);
       });
     }
+    // Notion のオートメーション「Webhookを送信する」の受け口。各自のリポジトリに repository_dispatch で知らせる
+    if (url.pathname.startsWith("/notion/") && request.method === "POST") return notionHook(request, env, url);
     return new Response("discord-agents");
   },
 };
@@ -278,6 +280,72 @@ async function dispatchRepo(env, repo, payload) {
   });
   console.log(`dispatch ${payload?.event_type}: ${res.status}`);
   return { ok: res.ok, status: res.status };
+}
+
+// ── Notion から各自のリポジトリへ（/notion/<owner>/<repo>/<event>） ──────────
+// Notion のオートメーションの「Webhookを送信する」は、本文の形を選べない（ページのID とプロパティが決まった形で届く）。
+// GitHub の dispatch はその形を受け付けないので、ここで repository_dispatch（event_type＝notion-<event>）に包み直す。
+// 中継は鍵を持たない：合言葉はヘッダー X-Hook-Secret で届き、その SHA-256 だけを渡す。
+// 受け取った側の workflow が、自分の secret（HOOK_SECRET）の SHA-256 と照らして、違えば何もしない。
+// 送れるのは、コモンズの GitHub アプリ「Commons Agents」を入れたリポジトリだけ。
+// Notion は 2xx 以外が返るとオートメーションを止める。止めて人に直してほしいとき（合言葉が無い・アプリが無い）だけ 2xx 以外を返す。
+const NOTION_MAX_PER_HOUR = 30;
+
+async function notionHook(request, env, url) {
+  const m = url.pathname.match(/^\/notion\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/([a-z0-9-]{1,40})$/);
+  if (!m) return new Response("bad path: /notion/<owner>/<repo>/<event>", { status: 400 });
+  const [, owner, name, event] = m;
+  const repo = `${owner}/${name}`;
+  const secret = request.headers.get("x-hook-secret") || "";
+  if (secret.length < 16) return new Response("X-Hook-Secret (16文字以上) が要ります", { status: 401 });
+  const body = await request.json().catch(() => null);
+  const page = body?.data ?? body ?? {};
+  const pageId = typeof page.id === "string" ? page.id : "";
+  if (!/^[0-9a-f-]{32,36}$/i.test(pageId)) return Response.json({ ok: false, skipped: "ページIDが無い" });
+  const k = `notion:${repo.toLowerCase()}:${new Date().toISOString().slice(0, 13)}`;
+  const n = Number((await env.STATE.get(k)) || 0);
+  if (n >= NOTION_MAX_PER_HOUR) return Response.json({ ok: false, skipped: "1時間の上限" });
+  await env.STATE.put(k, String(n + 1), { expirationTtl: 7200 });
+  const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret)))]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  let token;
+  try {
+    token = await installationToken(env, repo);
+  } catch (e) {
+    console.log(`notion ${repo}: ${e.message}`);
+    return new Response("このリポジトリに GitHub アプリ「Commons Agents」が入っていません", { status: 403 });
+  }
+  const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "User-Agent": "discord-agents",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      event_type: `notion-${event}`,
+      client_payload: { page_id: pageId, properties: notionProps(page.properties), digest },
+    }),
+  });
+  console.log(`notion ${repo} ${event}: ${res.status}`);
+  if (!res.ok) return new Response(`GitHub: ${res.status}`, { status: 502 });
+  return Response.json({ ok: true });
+}
+
+// Notion のプロパティを「名前 → 文字列」に平らにする（repository_dispatch の本文に収めるため、長い値は切る）
+function notionProps(props) {
+  const out = {};
+  for (const [key, p] of Object.entries(props || {}).slice(0, 40)) {
+    const v = p?.[p?.type];
+    let s = "";
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") s = String(v);
+    else if (Array.isArray(v)) s = v.map((x) => x?.plain_text ?? x?.name ?? "").join(p.type === "multi_select" ? "," : "");
+    else if (v && typeof v === "object") s = v.name ?? v.start ?? v.string ?? (v.number != null ? String(v.number) : "");
+    out[key] = s.slice(0, 2000);
+  }
+  return out;
 }
 
 // ── 常時接続（Discord Gateway） ──────────────────────────────
