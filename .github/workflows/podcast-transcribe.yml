@@ -3,6 +3,11 @@
 # （plugins/research/skills/podcast-notes/references/caller.yml）から使う。
 # 結果は「呼び出した側」のリポジトリの episodes/ にコミットされる。
 # ここ（共有リポジトリ）には文字起こしを置かない（番組は著作物のため）。
+#
+# Notion から起こすとき（setup.md の3）は、中継の /notion/... が repository_dispatch で知らせ、
+# 呼び出しファイルが hook_digest（合言葉の SHA-256）と secret HOOK_SECRET を渡す。合わなければ何もしない。
+# secret NOTION_TOKEN があれば、依頼元の行（request_id が Notion のページID のとき）に
+# 状態（文字起こし中 → 文字起こし済／エラー）・タイトル・番組・配信日・長さ・文字起こしのURLを書き戻す。
 name: podcast-transcribe
 
 on:
@@ -32,6 +37,17 @@ on:
         description: 共有リポジトリのどの版のスクリプトを使うか
         type: string
         default: main
+      hook_digest:
+        description: Notion から起こしたときの合言葉の SHA-256（中継が付ける）。手で起こすときは空
+        type: string
+        default: ""
+    secrets:
+      NOTION_TOKEN:
+        description: 依頼元の Notion の行に書き戻すための鍵（任意）
+        required: false
+      HOOK_SECRET:
+        description: Notion から起こすときの合言葉（hook_digest があるときは必須）
+        required: false
 
 jobs:
   prepare:
@@ -39,12 +55,25 @@ jobs:
     outputs:
       chunks: ${{ steps.split.outputs.chunks }}
       language: ${{ steps.split.outputs.language }}
+      trusted: ${{ steps.gate.outputs.ok }}
     steps:
       - uses: actions/checkout@v4
         with:
           repository: commons-ground/ground
           ref: ${{ inputs.commons_ref }}
           path: _commons
+      - name: 合言葉を確かめる（Notion から起こしたときだけ）
+        id: gate
+        env:
+          DIGEST: ${{ inputs.hook_digest }}
+          SECRET: ${{ secrets.HOOK_SECRET }}
+        run: |
+          if [ -z "$DIGEST" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -z "$SECRET" ]; then echo "::error::secret HOOK_SECRET がありません"; exit 1; fi
+          if [ "$(printf '%s' "$SECRET" | sha256sum | cut -d' ' -f1)" != "$DIGEST" ]; then
+            echo "::error::合言葉が合いません（Notion のオートメーションの X-Hook-Secret と、secret HOOK_SECRET を見比べる）"; exit 1
+          fi
+          echo "ok=1" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -52,6 +81,11 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
           pip install -q requests yt-dlp
+      - name: Notion の行を「文字起こし中」にする
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          REQ: ${{ inputs.request_id }}
+        run: python _commons/tools/podcast/notion_update.py start "$REQ"
       - name: 音声URLを割り出す
         env:
           URL: ${{ inputs.url }}
@@ -170,3 +204,32 @@ jobs:
           git commit -m "transcript: $(jq -r .title "$OUT/meta.json")"
           for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
           echo "### 完了: \`$OUT\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Notion の行に書き戻す
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          REQ: ${{ inputs.request_id }}
+          LINK: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.event.repository.default_branch || 'main' }}
+        run: |
+          pip install -q requests
+          python _commons/tools/podcast/notion_update.py done "$REQ" "$OUT/meta.json" "$LINK/$OUT/transcript.md"
+
+  # どこかで失敗したら、依頼元の行を「エラー」にして、どの段で止まったかと実行のURLをメモに書く
+  failed:
+    needs: [prepare, transcribe, merge]
+    # 合言葉が合わなかったとき（よそからの呼び出し）は、行に触らない
+    if: failure() && needs.prepare.outputs.trusted == '1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: commons-ground/ground
+          ref: ${{ inputs.commons_ref }}
+          path: _commons
+      - env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          REQ: ${{ inputs.request_id }}
+          WHERE: "prepare=${{ needs.prepare.result }} transcribe=${{ needs.transcribe.result }} merge=${{ needs.merge.result }}"
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          pip install -q requests
+          python _commons/tools/podcast/notion_update.py error "$REQ" "文字起こしに失敗（$WHERE）。ログ：$RUN"

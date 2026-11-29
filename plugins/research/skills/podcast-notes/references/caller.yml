@@ -1,5 +1,14 @@
 # 各自の非公開リポジトリの .github/workflows/transcribe.yml に、このまま置く呼び出しファイル。
 # 中身の処理は共有リポジトリ（commons-ground/ground）にあり、そちらが直れば自動で反映される。
+#
+# 起こし方は2つ
+#   - 手で：Actions の画面、または Claude が workflow_dispatch で起こす
+#   - Notion から：podcast_episodes の行の URL が入ったら、Notion のオートメーションが中継に知らせ、
+#     中継が repository_dispatch（notion-podcast-transcribe）で起こす（setup.md の3）
+#
+# secrets（どちらも任意）
+#   NOTION_TOKEN  あれば、依頼元の行に状態・タイトル・文字起こしのURLなどを書き戻す
+#   HOOK_SECRET   Notion から起こすときの合言葉。Notion のオートメーションのヘッダー X-Hook-Secret と同じ値
 name: transcribe
 
 on:
@@ -14,16 +23,24 @@ on:
       request_id:
         description: 依頼元の識別子（NotionページIDなど・任意）
         default: ""
+  repository_dispatch:
+    types: [notion-podcast-transcribe]
 
-run-name: "transcribe ${{ inputs.request_id || inputs.url }}"
+run-name: "transcribe ${{ inputs.request_id || github.event.client_payload.page_id || inputs.url }}"
 
 permissions:
   contents: write
 
 jobs:
   run:
+    # Notion から来て URL が空なら何もしない（行を足しただけで、まだ URL を貼っていないとき）
+    if: github.event_name != 'repository_dispatch' || github.event.client_payload.properties.URL != ''
     uses: commons-ground/ground/.github/workflows/podcast-transcribe.yml@main
     with:
-      url: ${{ inputs.url }}
-      language: ${{ inputs.language }}
-      request_id: ${{ inputs.request_id }}
+      url: ${{ inputs.url || github.event.client_payload.properties.URL }}
+      language: ${{ inputs.language || 'auto' }}
+      request_id: ${{ inputs.request_id || github.event.client_payload.page_id }}
+      hook_digest: ${{ github.event.client_payload.digest || '' }}
+    secrets:
+      NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+      HOOK_SECRET: ${{ secrets.HOOK_SECRET }}
