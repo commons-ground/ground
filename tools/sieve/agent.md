@@ -29,7 +29,7 @@
 | カードやプルリクエストを探す・読む | `gh issue list`・`gh issue view`・`gh pr list`・`gh pr view`・`gh search` |
 | カードを作る・直す・コメント・ラベル、プルリクエストを作る | `python3 "$SIEVE_TOOLS/safe.py" gh issue create --title "…" --body-file <ファイル> --label 篩` のように、`gh` の前に門を付ける。本文はファイルに書いて `--body-file` で渡す。ラベルが無ければ `safe.py gh label create <名前> --force` |
 | 直す | `git switch -c <ブランチ>` → 編集 → `git add`・`git commit` → `python3 "$SIEVE_TOOLS/safe.py" push <ブランチ>`。main に直接入れない |
-| Discord に知らせる | `python3 "$SIEVE_TOOLS/safe.py" discord "<文>"`（`#スキルの相談` に書く。中と大のときと、見直しの声かけだけ。2行まで、カードのリンク付き）。投稿のリンクが返る |
+| Discord に知らせる | `python3 "$SIEVE_TOOLS/safe.py" discord "<文>"`（`#お知らせ` に書く。中と大のときと、見直しの声かけだけ。2行まで、カードのリンク付き）。投稿のリンクが返る |
 | 見直しの声を数える | `python3 "$SIEVE_TOOLS/safe.py" reactions <Discord の発言のリンク>` で 👍・👎 の数が返る |
 
 ### 終わり方

@@ -31,7 +31,7 @@
 //                                channel は DISCORD_CHANNELS にも入れておく
 //   変数    DISCORD_PUBLIC_KEY   Discord のコマンドの受け口（/interactions）で署名を確かめる公開キー（interactions.js）
 //   変数    COMMANDS_REPO        コマンドを渡す先のリポジトリ（例 commons-ground/winegrowers）
-//   変数    HEALTH_CHANNEL       （任意）健康診断の知らせ先のチャンネル名。既定は「スキルの相談」
+//   変数    HEALTH_CHANNEL       （任意）健康診断の知らせ先のチャンネル名。既定は「お知らせ」
 //   変数    COMMONS_AI           （任意）JSON {"repo": "commons-ground/winegrowers", "user_id": "ボットのユーザーID"}。
 //                                あれば、コモンズのAI（ボット）へのメンションを拾い、/ai と同じ AI に答えさせる
 //                                （そのリポジトリに discord-mention の repository_dispatch を送る）。
@@ -128,7 +128,7 @@ async function welcomeOnApproval(env, d) {
 }
 
 // ── 健康診断（1日1回、朝8時以降の最初の見回りで） ──────────────────
-// Claude の定期実行を増やさずに、毎分の見回りに相乗りする。異常があったときだけ #スキルの相談 に知らせる。
+// Claude の定期実行を増やさずに、毎分の見回りに相乗りする。異常があったときだけ #お知らせ に知らせる。
 //   - 鍵の台帳（tools/health/keys.json、値は書かない）：期限まで14日を切った鍵
 //   - Discord の招待：あと3日で切れる、または残り回数が1以下（招待を読む権限が無ければ飛ばす）
 //   - 1日以上動きのない、下書きでないプルリクエスト（ground・winegrowers）
@@ -164,7 +164,7 @@ async function healthCheck(env) {
   await part("trials", () => checkTrials(date));
   await part("gateway", () => checkGateway(env));
   if (!found.length) return;
-  const name = env.HEALTH_CHANNEL || "スキルの相談";
+  const name = env.HEALTH_CHANNEL || "お知らせ";
   const ch = (await discord(env, "GET", `/guilds/${env.DISCORD_GUILD_ID}/channels`)).find((c) => c.type === 0 && c.name === name);
   if (!ch) return console.log(`health: channel ${name} not found`);
   const text = [`🩺 きょうの健康診断：気になるところが ${found.length} 件あったよ`, ...found.map((f) => `- ${f}`)].join("\n");

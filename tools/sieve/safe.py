@@ -12,7 +12,7 @@ AI が自分で書いた文を AI が点検するだけでは抜けが残るた�
   python3 safe.py push <ブランチ>                    … main との差分の、足した行を点検してから push
   python3 safe.py push <ブランチ> --dir .sieve/ground  … 行き先が ground のとき。手元の ground の写しから、点検してから push
   python3 safe.py gh pr create -R commons-ground/ground …  … 別のリポジトリへの書き込み（篩のアプリの鍵があるときだけ）
-  python3 safe.py discord "<文>"                      … 知らせのチャンネル（既定 #スキルの相談）に書き、投稿のリンクを出す
+  python3 safe.py discord "<文>"                      … 知らせのチャンネル（既定 #お知らせ）に書き、投稿のリンクを出す
   python3 safe.py reply <チャンネルID> <発言ID> "<文>"   … Discord の元の発言に返事する
   python3 safe.py reactions <Discord の発言のリンク>   … その発言の 👍・👎 の数を読む（読むだけ）
 """
@@ -200,7 +200,7 @@ def run_discord(text: str) -> int:
     if not os.environ.get("DISCORD_BOT_TOKEN"):
         print("DISCORD_BOT_TOKEN が無いので、Discord には知らせなかった")
         return 0
-    name = os.environ.get("SIEVE_CHANNEL") or "スキルの相談"
+    name = os.environ.get("SIEVE_CHANNEL") or "お知らせ"
     for guild in discord("GET", "/users/@me/guilds"):
         for ch in discord("GET", f"/guilds/{guild['id']}/channels"):
             if ch.get("type") == 0 and ch.get("name") == name:

@@ -22,7 +22,7 @@
 | ground 自身の呼び出し | `.github/workflows/sieve-here.yml` |
 | 篩の係への指示 | `tools/sieve/agent.md` |
 | 篩の手順 | `plugins/core/skills/sieve/SKILL.md` |
-| 書き込みの門（点検してから書く。Discord への知らせ・返事、見直しの声を数える） | `tools/sieve/safe.py`（知らせは呼び出し側の `config.json` の `sieve_channel`、無ければ `#スキルの相談`） |
+| 書き込みの門（点検してから書く。Discord への知らせ・返事、見直しの声を数える） | `tools/sieve/safe.py`（知らせは呼び出し側の `config.json` の `sieve_channel`、無ければ `#お知らせ`） |
 | 提案の様式 | `.github/ISSUE_TEMPLATE/proposal.yml` |
 
 ## 呼び出し側の workflow（各コモンズのリポジトリ）
