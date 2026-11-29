@@ -10,7 +10,7 @@
 使い方（ボットの鍵がある場所で）
   DISCORD_BOT_TOKEN=… python3 setup.py channels.json           … 何をするかを見せるだけ
   DISCORD_BOT_TOKEN=… python3 setup.py channels.json --apply   … 実際に変える
-ボットに「チャンネルの管理」「メッセージの管理」の権限が要る。
+ボットに「チャンネルの管理」の権限が要る。ピン留めには「メッセージのピン留め」も要る（無ければピン留めだけ飛ばして知らせる）。
 """
 from __future__ import annotations
 
@@ -111,15 +111,30 @@ def guide(ch: dict, text: str, me: str):
     pins = call("GET", f"/channels/{ch['id']}/pins") or []
     pins = pins.get("items", pins) if isinstance(pins, dict) else pins
     pins = [p.get("message", p) for p in pins]
-    old = next((m for m in pins if m["author"]["id"] == me and m["content"].splitlines()[:1] == [head]), None)
+    recent = call("GET", f"/channels/{ch['id']}/messages?limit=50") or []
+    mine = [m for m in pins + recent if m["author"]["id"] == me and m["content"].splitlines()[:1] == [head]]
+    old = mine[0] if mine else None
     if old:
         if old["content"] != text:
             do(f"#{ch['name']} の案内を書き換える", "PATCH", f"/channels/{ch['id']}/messages/{old['id']}", {"content": text})
+        if not any(m["id"] == old["id"] for m in pins):
+            pin(ch, old["id"])
         return
     m = do(f"#{ch['name']} に案内を書いてピン留めする", "POST", f"/channels/{ch['id']}/messages", {"content": text, "allowed_mentions": {"parse": []}})
     if m:
-        call("PUT", f"/channels/{ch['id']}/pins/{m['id']}")
+        pin(ch, m["id"])
 
+
+def pin(ch: dict, mid: str):
+    """ピン留めはボットに「メッセージのピン留め」の権限が要る。無ければ止まらずに知らせる。"""
+    if not APPLY:
+        print(f"- やる予定：#{ch['name']} の案内をピン留めする")
+        return
+    try:
+        call("PUT", f"/channels/{ch['id']}/pins/{mid}")
+        print(f"- やった：#{ch['name']} の案内をピン留めした")
+    except SystemExit as e:
+        print(f"- ⚠️ #{ch['name']} の案内をピン留めできなかった（ボットのロールに「メッセージのピン留め」の権限が要る）：{e}")
 
 if __name__ == "__main__":
     sys.exit(main())
