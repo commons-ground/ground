@@ -4,6 +4,12 @@
 set -euo pipefail
 f="$1"; h="${2:-560}"; base="${f%.html}"
 chrome="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+# macOS では Chrome がアプリの中にあり、PATH に無い
+if [ -z "$chrome" ]; then
+  for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Chromium.app/Contents/MacOS/Chromium"; do
+    if [ -x "$c" ]; then chrome="$c"; break; fi
+  done
+fi
 if [ -z "$chrome" ]; then echo "Chrome/Chromium が見つかりません" >&2; exit 1; fi
 "$chrome" --headless=new --no-sandbox --disable-gpu --hide-scrollbars --window-size=700,"$h" \
   --screenshot="$base-light.png" "file://$(realpath "$f")" >/dev/null 2>&1
