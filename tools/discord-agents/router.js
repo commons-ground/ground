@@ -640,12 +640,22 @@ async function pollEdits(env, ai, sieve) {
   }
 }
 
-// 篩に渡す発言か。人のふつうの発言はすべて提案。ボットの発言は、通話の議事録から出た〔提案〕だけ
+// 篩に渡す発言か。人のふつうの発言はすべて提案。ボットの発言は、通話の議事録から出た〔提案〕と、
+// 各自の Claude がコネクタ（discord_post・commons_propose）で書いたもの（末尾に「-# 名前（Claude 経由）」が付く）
 // （/propose と「コモンズに提案」でボットが書いたものは、受け口から別に篩が起きているので渡さない）
 function isProposal(m) {
   if (![0, 19].includes(m.type) || !(m.content || "").trim()) return false;
   if (!m.author?.bot) return true;
+  if (viaClaude(m)) return true;
   return (m.content || "").startsWith("〔提案〕") && (m.content || "").includes("拾った候補");
+}
+
+// コネクタ経由の発言なら、書いた人の名前と、署名を外した本文を返す
+const VIA_CLAUDE = /\n-# (.+)（Claude 経由）\s*$/;
+function viaClaude(m) {
+  const content = m.content || "";
+  const hit = m.author?.bot ? content.match(VIA_CLAUDE) : null;
+  return hit ? { name: hit[1].trim(), text: content.slice(0, hit.index).trim() } : null;
 }
 
 async function dispatchSieve(env, sieve, ch, m) {
@@ -665,8 +675,8 @@ async function dispatchSieve(env, sieve, ch, m) {
     body: JSON.stringify({
       event_type: "sieve-intake",
       client_payload: {
-        text: (m.content || "").slice(0, 4000),
-        user_name: m.member?.nick || m.author?.global_name || m.author?.username || "",
+        text: (viaClaude(m)?.text ?? (m.content || "")).slice(0, 4000),
+        user_name: viaClaude(m)?.name || m.member?.nick || m.author?.global_name || m.author?.username || "",
         source_link: `https://discord.com/channels/${env.DISCORD_GUILD_ID}/${ch.id}/${m.id}`,
         channel_id: ch.id,
         message_id: m.id,
