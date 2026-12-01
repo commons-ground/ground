@@ -120,4 +120,4 @@ Discord に決めた（2026年11月）。無料で、やり取りが消えず、
 | podcast-kaisetsu | research の podcast-notes |
 | toi-zukuri | team の question-design |
 | slide-zukuri | team の slide-design（自分流の配色・道具は自分ルールへ） |
-| jichitai-mirai-data | 各自のNotionのスキルDB（ワインとは別の仕事のため共有しない） |
+| jichitai-mirai-data | 各自のNotionのスキルDB（ワインとは別の仕事のため共有しない）。2026-12-01 に team の jichitai-mirai-data へ移した（ground は業種を問わないため） |
