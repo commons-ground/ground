@@ -2,15 +2,15 @@
 
 core の scout が毎回、最初に読み、最後に書く。人名・事業データは書かない（公開のリポジトリなので）。
 
-最後に回った日：2026-12-03
+最後に回った日：2026-12-04
 
 ## 見張る源（読了の印の続きから読む）
 
 | 源 | 読み方 | 読了の印 |
 | --- | --- | --- |
-| Claude Code の更新履歴 | `https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md`（GitHub の画面のページは中身が取れないことがある） | まだ（初回は最新の10版） |
-| Anthropic 公式スキル | `anthropics/skills` のコミット（`gh api repos/anthropics/skills/commits?since=…`） | まだ（初回は直近1か月） |
-| Anthropic 公式プラグイン（上乗せの本家） | `anthropics/knowledge-work-plugins` のコミット。上乗せしている本家（`docs/upstream-skills.md`）が変わっていないかも見る | まだ（初回は直近1か月） |
+| Claude Code の更新履歴 | `https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md` を curl でファイルに落とし、`## 版` の見出しで前回の印より新しい分だけを grep で読む（1版で数百行あることがある。全文を出力に流さない） | 2.1.335 まで（2026-12-04） |
+| Anthropic 公式スキル | `git clone --filter=blob:none --no-checkout --shallow-since=<印の日> https://github.com/anthropics/skills` して `git log`（クラウドのセッションでは団体の外のリポジトリに gh api が使えない） | 2026-12-01 まで（2026-12-04） |
+| Anthropic 公式プラグイン（上乗せの本家） | `anthropics/knowledge-work-plugins` を上と同じく git で読む。上乗せしている本家（`docs/upstream-skills.md`）は `git log -- <本家のフォルダ>` で変わったかを見る | 2026-12-03 まで（2026-12-04）。上乗せの本家2つは変わっていない |
 | Claude のリリースノート | Claude のヘルプセンターのリリースノート | まだ（初回は直近1か月） |
 | Anthropic の技術ブログ | `anthropic.com/engineering`。一覧のページは新着が取れないことがあるので、検索で新着を見つけてから個別に読む | まだ（初回は直近1か月） |
 
@@ -21,6 +21,7 @@ core の scout が毎回、最初に読み、最後に書く。人名・事業�
 | 篩の振り分け（提案かどうか・小中大）は、どのくらい当たっているか。判定の文を直したとき、良くなったか悪くなったかをどう確かめるか | 篩の判定を測る手が無い（初回） | 0 |
 | 1月の棚卸しで、試行14件の定着・取り下げを何で決めるか。👍👎 の数のほかに使える記録は | 試行一覧（初回） | 0 |
 | スキルが増えたとき、選び間違い・重なりをどう見つけて畳むか | 外の知見（初回） | 0 |
+| 門番が「全員の端末で動くもの（hook など）」を、ファイルの場所でなく中身で見分けられないか | Claude Code 2.1.33x の `claude plugin validate` に、プラグインが動かすコマンドとサーバーの一覧（Runs）が出るようになった | 0 |
 
 ## 入れた候補（1か月後に効いたかを見る）
 
@@ -37,6 +38,8 @@ core の scout が毎回、最初に読み、最後に書く。人名・事業�
 | 2026-12-03 | AI社員bot：依頼者の立場（社員・外部）で使えるスキルを変える | もうしている。見学者とメンバーで使える道具を分けている（`docs/membership.md`） |
 | 2026-12-03 | AI社員bot：判定に入れる会話の投稿者を匿名のラベルに置き換える | もうしている。篩は名前を「提案した人」と書き、門（`tools/sieve/safe.py`）が名簿の名前を止める |
 | 2026-12-03 | AI社員bot：main に入れれば数分で本番に出て、誰でもプルリクエストを出せる | もうしている（自動マージと `deploy-workers`） |
+| 2026-12-04 | Claude Code 2.1.326〜335：cloud のセッションでリポジトリの `.claude/skills` のプラグインを読むようになった | まだ当てる所が決まらない。`docs/apparatus.md` の「クラウドのセッションにも宣言どおり届くかは未確認」は、`.claude/settings.json` の宣言の話で、この変更とは別。実機で確かめる問いとして持ち越す |
+| 2026-12-04 | Claude Code 2.1.326〜335：同じ名前のスキルのフォルダが2つあると、セッションごとに別のスキルが動くことがあった（直った。`/plugin` に警告も出る） | もう防いでいる。正本は1か所（making-skills の5）、Notion の写しはプラグインに入らない |
 | 2026-12-03 | Knowledge Studio：起動時に読むスキルの索引を小さくする | いまは40スキルで説明文の合計が約6,700字、最長でも約300字。困りごとになっていない。スキルが倍に増えたら問いとして戻す |
 
 ## 検索語
