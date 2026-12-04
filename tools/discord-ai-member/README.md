@@ -10,6 +10,7 @@ AI とのやり取りは、すべて Discord のコマンドの形にそろえ�
 |:--|:--|:--|
 | `/ai 質問` | AI に聞く | GitHub Actions の Claude |
 | `@コモンズのAI 質問` | AI に聞く（元の発言への返信で答える。1〜2分かかる） | 中継（`tools/discord-agents`）→ GitHub Actions の Claude |
+| LINE で話しかける（グループでは @メンション） | AI に聞く（1〜2分で答えが届く）。合言葉を送った人・グループだけ | 中継の `/line`（`tools/discord-agents/line.js`）→ GitHub Actions の Claude |
 | `/propose 内容` | 提案を `#提案` に載せる（`#提案` に直接書いてもよい）。篩の仕組みがあとで拾う | GitHub Actions（ボットの鍵で書く） |
 | 発言の「アプリ」→「コモンズに提案」 | その発言を `#提案` に載せる | GitHub Actions |
 | `/record start`・`/record stop` | 通話を録って、議事録と提案まで作る（`tools/discord-meeting`） | GitHub Actions |
@@ -55,6 +56,8 @@ Discord で /ai 〇〇
 | `ANTHROPIC_API_KEY` | 呼び出し側のリポジトリの Actions secrets（キーの持ち主に請求される） |
 | `DISCORD_BOT_TOKEN` | 呼び出し側のリポジトリの Actions secrets（コマンドの登録と、チャンネルを読むのに使う） |
 | `GITHUB_TOKEN`（dispatch 用） | Cloudflare Worker の Secret |
+| `LINE_CHANNEL_ACCESS_TOKEN` | 呼び出し側の Actions secrets と、Cloudflare Worker の Secret（LINE の入口を使うときだけ） |
+| `LINE_CHANNEL_SECRET`・`LINE_PASSPHRASE` | Cloudflare Worker の Secret（LINE の入口を使うときだけ） |
 | `DISCORD_PUBLIC_KEY`・`REPO` | Cloudflare Worker の変数（秘密ではない） |
 
 ## 呼び出し側の workflow
@@ -62,7 +65,7 @@ Discord で /ai 〇〇
 ```yaml
 on:
   repository_dispatch:
-    types: [discord-interaction, discord-mention]
+    types: [discord-interaction, discord-mention, line-message]
 permissions:
   contents: write  # 〔覚えておく〕を篩に渡す（repository_dispatch）小さな仕事だけが使う。返事の仕事は読むだけ
   issues: write    # 〔覚えておく〕を Issue「覚えておく候補」にためる
@@ -74,9 +77,29 @@ jobs:
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+      LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}  # LINE の入口を使うときだけ
 ```
 
 ## まだ無いもの
 
+- Google Chat などほかのアプリの入口（足し方は `tools/ai-member/README.md` の「入口を足す」）
+
 - 知識コモンズ（Notion）を読む道具。いまは Web 検索とスキルだけで答える
 - 📌 を付けた発言を集めて、知識コモンズや GitHub の提案に移す仕組み
+
+## LINE の入口
+
+LINE で話しかけても、Discord の `/ai` と同じ AI（同じふるまい・覚えていること・スキル）が答えます。受け口は中継の `/line`（`tools/discord-agents/line.js`）で、答えは `run.py` が LINE のプッシュメッセージで返します。
+
+LINE ならではの決まりが3つあります。
+
+- **答えはプッシュで返す。** 無料の応答メッセージは、受けてから1分以内しか使えません。AI は1〜2分かかるので、答えは通数に数えるプッシュになります。無料のコミュニケーションプランは月200通（追加なし）なので、中継が1か月に答える回数を `LINE_MONTHLY_MAX`（既定180）で止めます。足りなくなったら有料のプランにするか、上限を見直す
+- **グループでは @メンションだけに答える。** 人どうしの会話に割り込まないため。1対1では、待っているあいだローディング表示を出す（通数に数えない）
+- **合言葉を送った人・グループにだけ答える。** 友だち追加は誰でもできるので、知らない人に API の費用を使われないようにする
+
+置き方（世話役）：
+
+1. LINE Developers で Messaging API のチャネルを作る（グループで使うなら「グループトーク・複数人トークへの参加を許可する」をオン）。Webhook URL に中継の URL ＋ `/line` を入れ、「Webhookの利用」をオンにする
+2. 中継の Worker に、変数 `LINE`（`{"repo": "答える AI のリポジトリ"}`）と、Secret `LINE_CHANNEL_SECRET`・`LINE_CHANNEL_ACCESS_TOKEN`・`LINE_PASSPHRASE` を入れ、deploy-workers で置き直す
+3. 答える AI のリポジトリの Actions secrets に `LINE_CHANNEL_ACCESS_TOKEN` を入れ、呼び出し側の workflow の `types` に `line-message` を足す
+4. 参加者に、LINE の友だち追加の QR と合言葉を伝える

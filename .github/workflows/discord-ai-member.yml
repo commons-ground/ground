@@ -18,6 +18,8 @@ on:
         required: true
       DISCORD_BOT_TOKEN:
         required: false
+      LINE_CHANNEL_ACCESS_TOKEN:
+        required: false  # LINE から来たとき（line-message）に、答えをプッシュで返す
 
 permissions:
   contents: read
@@ -49,6 +51,7 @@ jobs:
           PAYLOAD: ${{ inputs.payload }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           MEMBER_DIR: ${{ github.workspace }}/self/${{ inputs.member_dir }}
           PLUGIN_ROOTS: ${{ github.workspace }}/self:${{ github.workspace }}/ground
           MEMORY_CANDIDATES: ${{ runner.temp }}/memory-candidates.md
@@ -99,6 +102,7 @@ jobs:
         env:
           PAYLOAD: ${{ inputs.payload }}
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}  # メンションから来たときは、ボットの鍵で知らせる
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}  # LINE から来たときは、プッシュで知らせる
         run: python ground/tools/discord-ai-member/run.py --fail
 
   # 〔覚えておく〕を、harvest を待たずに篩に渡す。篩が memory.md と重なりを見て、要るものだけを memory.md へのプルリクエストにする。

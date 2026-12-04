@@ -12,6 +12,10 @@ Claude Agent SDK（コモンズのプラグイン入り）で答えて、「考�
   MEMBER_DIR         … このコモンズの設定フォルダ（config.json・member.md・memory.md）
   PLUGIN_ROOTS       … プラグインを読む場所。plugins/ を持つフォルダを「:」区切りで。先のものが優先
   DISCORD_BOT_TOKEN  … （任意）あれば、チャンネルの直近のやりとりを読んで文脈にする
+  LINE_CHANNEL_ACCESS_TOKEN … （任意）LINE から来たとき（platform が line）に、答えをプッシュで返す
+
+入口が増えても中身は同じ。入口ごとに違うのは、payload の platform と、post_answer の返し方だけ
+（tools/ai-member/README.md の「入口を足す」）。
   WORK_DIR           … 作業場所（既定は RUNNER_TEMP）
 """
 
@@ -29,6 +33,8 @@ from pathlib import Path
 import requests
 
 API = "https://discord.com/api/v10"
+LINE_API = "https://api.line.me/v2/bot"
+LINE_MAX_LEN = 4900  # LINE の1メッセージは5000字まで。1回のプッシュで5つまで送れ、何個でも1通と数える
 MAX_LEN = 1900  # Discord の1メッセージは2000字まで
 FAIL_TEXT = "うまく返事を作れませんでした。少し言い方を変えて、もう一度 /ai で聞いてください。"
 
@@ -59,8 +65,36 @@ def split_text(text: str) -> list[str]:
     return chunks or [""]
 
 
+def platform(p: dict) -> str:
+    return p.get("platform") or "discord"
+
+
+def plain(text: str) -> str:
+    """LINE は Markdown を表示しないので、太字・見出し・リンクの記号を外す。"""
+    text = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1 \2", text)
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    text = re.sub(r"^#{1,6}\s+", "", text, flags=re.M)
+    return re.sub(r"`([^`]+)`", r"\1", text)
+
+
+def post_line(p: dict, text: str) -> str:
+    """LINE にプッシュで返す（応答メッセージは1分で切れるため）。1回のプッシュにまとめて1通にする。"""
+    text = plain(text)
+    chunks = [text[i:i + LINE_MAX_LEN] for i in range(0, len(text), LINE_MAX_LEN)][:5] or [""]
+    r = requests.post(
+        f"{LINE_API}/message/push",
+        headers={"Authorization": f"Bearer {os.environ['LINE_CHANNEL_ACCESS_TOKEN']}"},
+        json={"to": p["to"], "messages": [{"type": "text", "text": c} for c in chunks]},
+        timeout=30,
+    )
+    r.raise_for_status()
+    return r.headers.get("x-line-request-id", "")
+
+
 def post_answer(p: dict, text: str) -> str:
-    """答えを書く。/ai なら「考え中…」を書き換え、メンションなら元の発言への返信として書く。"""
+    """答えを書く。/ai なら「考え中…」を書き換え、メンションなら元の発言への返信として書く。LINE ならプッシュで返す。"""
+    if platform(p) == "line":
+        return post_line(p, text)
     no_ping = {"parse": []}  # @everyone などで人を呼ばない
     chunks = split_text(text)
     if not p.get("token"):
@@ -100,7 +134,7 @@ def record_usage(p: dict, info: dict, message_id: str) -> None:
     path = os.environ.get("USAGE_RECORD")
     if not path:
         return
-    kind = "メンション" if p.get("command") == "mention" else "/ai"
+    kind = {"line": "LINE"}.get(platform(p)) or ("メンション" if p.get("command") == "mention" else "/ai")
     skills = "、".join(sorted(set(info.get("skills_used") or []))) or "なし"
     day = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 9 * 3600))
     with open(path, "a", encoding="utf-8") as f:
@@ -150,11 +184,17 @@ def plugin_dirs(roots: list[Path], exclude: list[str]) -> tuple[list[dict], dict
     return dirs, origins
 
 
-def build_system_prompt(member_md: str, user_name: str, memory_md: str = "") -> str:
+LINE_RULES = """
+- （LINE）返事は LINE のメッセージとして届く。Markdown は表示されないので使わない。箇条書きは「・」、リンクは URL をそのまま書く
+- （LINE）スマホで読まれる。短く、1つの返事は400字くらいまでを目安にする
+- （LINE）〔提案〕は Discord の #提案 に回る"""
+
+
+def build_system_prompt(member_md: str, user_name: str, memory_md: str = "", where: str = "discord") -> str:
     person = f"\n\n## いま話しかけている人\n名前：{user_name}\n" if user_name else ""
     rules = """
 
-## Discord で返事をするときの決まり
+## 返事をするときの決まり
 - 返事は Discord のメッセージとしてそのまま投稿される。Markdown（太字、箇条書き、リンク）は使える。表は崩れるので使わない
 - 結論を1行目に書く。前置き・仕事ぶりの実況（「確認しました」など）は書かない
 - 3行を超える返事は、書く前に core:writing-for-humans を読んで従う
@@ -164,6 +204,8 @@ def build_system_prompt(member_md: str, user_name: str, memory_md: str = "") -> 
 - コモンズの GitHub（commons-ground/ground・winegrowers）の Issue・プルリクエスト・実行の記録は、`gh issue view 番号 -R commons-ground/ground` のように読める（読むだけ。書くコマンドは使えない）
 - スキルや仕組みを「直して」「こうしたい」と頼まれたら、何をどう直すか・なぜかを1〜3行で、返事の最後に「〔提案〕（1行）」として書く。この行は #提案 に回り、篩がプルリクエストにして、門番の点検を通れば入る（おかしければ「取り下げて」で戻る）。自分で直したとは書かない
 - 次の自分（GitHub の自分も含む）が知っておくべきこと（人に直されたこと、コモンズで決まったこと、次から気をつけること）が出たら、返事の最後に「〔覚えておく〕（1行）」と書く。この行は Discord には出ず、裏で「覚えておく候補」に入り、人が確かめてから覚えていることに入る。その場かぎりの話、事業データ、推測、「見つからなかった・できなかった」という自分の限界は書かない"""
+    if where == "line":
+        rules = rules.replace("- 返事は Discord のメッセージとしてそのまま投稿される。Markdown（太字、箇条書き、リンク）は使える。表は崩れるので使わない\n", "") + LINE_RULES
     memory = f"\n\n{memory_md}" if memory_md.strip() else ""
     return member_md + memory + person + rules
 
@@ -220,7 +262,7 @@ def write_summary(info: dict, config: dict, origins: dict) -> None:
     usage = info.get("usage") or {}
     skills = "、".join(f"{s}（{origins.get(s, '?')}）" for s in info.get("skills_used") or []) or "なし"
     lines = [
-        f"### {config.get('name', 'AI')} の返事（Discord）",
+        f"### {config.get('name', 'AI')} の返事（{os.environ.get('ANSWER_PLATFORM', 'discord')}）",
         "",
         "| 項目 | 値 |",
         "|:--|:--|",
@@ -242,6 +284,8 @@ def write_summary(info: dict, config: dict, origins: dict) -> None:
 def main() -> int:
     p = json.loads(os.environ["PAYLOAD"])
     mask(p.get("token", ""))
+    mask(p.get("to", ""))  # LINE の宛先（人・グループのID）も伏せる
+    os.environ["ANSWER_PLATFORM"] = platform(p)
     member_dir = Path(os.environ["MEMBER_DIR"])
     config = json.loads((member_dir / "config.json").read_text())
     member_md = (member_dir / "member.md").read_text()
@@ -258,21 +302,30 @@ def main() -> int:
 
     roots = [Path(x) for x in os.environ.get("PLUGIN_ROOTS", "").split(":") if x]
     plugins, origins = plugin_dirs(roots, config.get("exclude_plugins", []))
-    history = recent_messages(p.get("channel_id", ""), config.get("history_messages", 20))
+    where = platform(p)
+    history = recent_messages(p.get("channel_id", ""), config.get("history_messages", 20)) if where == "discord" else ""
+    place = (
+        f"LINE の{'グループ' if p.get('in_group') else '1対1のトーク'}で、{p.get('user_name') or '参加者'}さんが質問しました"
+        if where == "line"
+        else f"Discord のサーバー「{config.get('community', 'コモンズ')}」で、"
+        f"{p.get('user_name') or '参加者'}さんが {'メンション' if p.get('command') == 'mention' else '/ai'} で質問しました"
+    )
     prompt = (
-        f"Discord のサーバー「{config.get('community', 'コモンズ')}」で、"
-        f"{p.get('user_name') or '参加者'}さんが {'メンション' if p.get('command') == 'mention' else '/ai'} で質問しました。{config.get('name', 'AI')}として答えてください。\n\n"
+        f"{place}（コモンズ「{config.get('community', 'コモンズ')}」）。{config.get('name', 'AI')}として答えてください。\n\n"
         + (f"参考：このチャンネルの直近のやりとり（古い順）\n---\n{history}\n---\n\n" if history else "")
         + f"質問：{question}"
     )
-    system_prompt = build_system_prompt(member_md, p.get("user_name", ""), memory_md)
+    system_prompt = build_system_prompt(member_md, p.get("user_name", ""), memory_md, where)
 
     answer, info = asyncio.run(run_agent(prompt, system_prompt, config, plugins, work))
     write_summary(info, config, origins)
     answer = keep_memory_quietly(answer, p)
     answer = hand_to_sieve(answer, p)
     # 何への答えかが見えるように、質問を引用で添える（メンションは元の発言への返信になるので要らない）
-    header = "" if p.get("command") == "mention" else f"> {question[:300]}\n\n"
+    if where == "line":
+        header = f"「{question[:40]}{'…' if len(question) > 40 else ''}」への答え\n\n" if p.get("in_group") else ""
+    else:
+        header = "" if p.get("command") == "mention" else f"> {question[:300]}\n\n"
     sent = post_answer(p, header + (answer or FAIL_TEXT))
     try:
         record_usage(p, info, sent)
@@ -351,8 +404,9 @@ def fail() -> int:
     """runner が途中で落ちたとき、「考え中…」のまま残らないようにする。"""
     p = json.loads(os.environ["PAYLOAD"])
     mask(p.get("token", ""))
+    mask(p.get("to", ""))
     try:
-        post_answer(p, FAIL_TEXT)
+        post_answer(p, FAIL_TEXT if platform(p) == "discord" else "うまく返事を作れませんでした。少し言い方を変えて、もう一度聞いてください。")
     except requests.RequestException as e:
         print(f"失敗の知らせを書けなかった: {type(e).__name__}")
     return 0
