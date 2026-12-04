@@ -134,6 +134,7 @@ async function welcomeOnApproval(env, d) {
 //   - 1日以上動きのない、下書きでないプルリクエスト（ground・winegrowers）
 //   - 見直し日を過ぎた試行（docs/trials.md の「試行中」の行）
 //   - 門番（guard）の成功の記録なしに入った PR（安全策が本当に走っているか）
+//   - 見張り（core の scout）が20日以上回っていない（docs/scout/ledger.md の「最後に回った日」）
 // 変数 HEALTH_CHANNEL（任意）で知らせる先のチャンネル名を変えられる
 const RAW = "https://raw.githubusercontent.com/commons-ground";
 const HEALTH_REPOS = ["commons-ground/ground", "commons-ground/winegrowers"];
@@ -162,6 +163,7 @@ async function healthCheck(env) {
   await part("prs", () => checkPulls());
   await part("guard", () => checkGuardRan());
   await part("trials", () => checkTrials(date));
+  await part("scout", () => checkScout(date));
   await part("gateway", () => checkGateway(env));
   if (!found.length) return;
   const name = env.HEALTH_CHANNEL || "お知らせ";
@@ -183,6 +185,16 @@ async function checkGateway(env) {
 }
 
 const daysUntil = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
+
+// 見張り（外の知見の定期の見回り）が黙って止まっていないか。止まっても誰も気づかないのがいちばん危ない
+async function checkScout(today) {
+  const res = await fetch(`${RAW}/ground/main/docs/scout/ledger.md`);
+  if (!res.ok) throw new Error(`scout ledger ${res.status}`);
+  const m = (await res.text()).match(/最後に回った日：(\d{4}-\d{2}-\d{2})/);
+  if (!m) return ["🔭 見張りの台帳に「最後に回った日」が見つからない（docs/scout/ledger.md）"];
+  const d = -daysUntil(today, m[1]);
+  return d >= 20 ? [`🔭 外の知見の見張りが ${d} 日回っていないよ（最後は ${m[1]}）。Claude の定期のタスクが止まっていないか見てね`] : [];
+}
 
 async function checkKeys(today) {
   const res = await fetch(`${RAW}/ground/main/tools/health/keys.json`);
