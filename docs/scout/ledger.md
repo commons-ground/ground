@@ -12,6 +12,7 @@ core の scout が毎回、最初に読み、最後に書く。人名・事業�
 | Anthropic 公式スキル | `git clone --filter=blob:none --no-checkout --shallow-since=<印の日> https://github.com/anthropics/skills` して `git log`（クラウドのセッションでは団体の外のリポジトリに gh api が使えない） | 2026-12-01 まで（2026-12-04） |
 | Anthropic 公式プラグイン（上乗せの本家） | `anthropics/knowledge-work-plugins` を上と同じく git で読む。上乗せしている本家（`docs/upstream-skills.md`）は `git log -- <本家のフォルダ>` で変わったかを見る | 2026-12-03 まで（2026-12-04）。上乗せの本家2つは変わっていない |
 | Claude のリリースノート | Claude のヘルプセンターのリリースノート | まだ（初回は直近1か月） |
+| GitHub の更新情報 | `github.blog/changelog`。Actions・権限・ブランチ保護など、コモンズの自動の仕組みが乗っている所の変更だけ拾う。2026-11-02 の告知（12/2 から公開リポジトリの `pull_request_target` を既定で止める）を誰も読んでおらず、門番と自動マージが丸1日止まったので足した | 2026-12-04 まで |
 | Anthropic の技術ブログ | `anthropic.com/engineering`。一覧のページは新着が取れないことがあるので、検索で新着を見つけてから個別に読む | まだ（初回は直近1か月） |
 
 ## 持ち越しの問い
