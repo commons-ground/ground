@@ -132,7 +132,8 @@ async function welcomeOnApproval(env, d) {
 //   - 鍵の台帳（tools/health/keys.json、値は書かない）：期限まで14日を切った鍵
 //   - Discord の招待：あと3日で切れる、または残り回数が1以下（招待を読む権限が無ければ飛ばす）
 //   - 1日以上動きのない、下書きでないプルリクエスト（ground・winegrowers）
-//   - 見直し日を過ぎた試行（docs/trials.md の「試行中」の行）
+//   - 見直し日を過ぎた試行と、「効いたと言える印」が空の試行（docs/trials.md の「試行中」の行）
+//   - 1日たっても篩のカードになっていない〔提案〕の Issue（篩が「成功」でも成果が出ていないとき）
 //   - 門番（guard）の成功の記録なしに入った PR（安全策が本当に走っているか）
 //   - 見張り（core の scout）が20日以上回っていない（docs/scout/ledger.md の「最後に回った日」）
 // 変数 HEALTH_CHANNEL（任意）で知らせる先のチャンネル名を変えられる
@@ -163,6 +164,7 @@ async function healthCheck(env) {
   await part("prs", () => checkPulls());
   await part("guard", () => checkGuardRan());
   await part("trials", () => checkTrials(date));
+  await part("sieve", () => checkSieveOutcome());
   await part("scout", () => checkScout(date));
   await part("gateway", () => checkGateway(env));
   if (!found.length) return;
@@ -260,11 +262,36 @@ async function checkPulls() {
 async function checkTrials(today) {
   const res = await fetch(`${RAW}/ground/main/docs/trials.md`);
   if (!res.ok) throw new Error(`trials.md ${res.status}`);
-  const late = (await res.text())
-    .split("\n")
-    .map((l) => l.split("|").map((c) => c.trim()))
+  const rows = (await res.text()).split("\n").map((l) => l.split("|").map((c) => c.trim()));
+  const late = rows
     .filter((c) => c.length >= 8 && c[6] && c[6].includes("試行中") && /^\d{4}-\d{2}-\d{2}$/.test(c[5]) && c[5] < today);
-  return late.length ? [`🧪 見直し日を過ぎた試行が ${late.length} 件（例：${late[0][2]}）→ https://github.com/commons-ground/ground/blob/main/docs/trials.md`] : [];
+  const out = late.length ? [`🧪 見直し日を過ぎた試行が ${late.length} 件（例：${late[0][2]}）→ https://github.com/commons-ground/ground/blob/main/docs/trials.md`] : [];
+  // 効いたと言える印（7列目）が空の「試行中」の行。印が無いと、見直しが 👍・👎 の声だけで決まる
+  const noMark = rows.filter((c) => c.length >= 8 && c[6] && c[6].includes("試行中") && !(c[7] || "").replace(/[-\s]/g, ""));
+  if (noMark.length) out.push(`🎯 「効いたと言える印」が空の試行が ${noMark.length} 件（例：${noMark[0][2]}）。どの記録で効いたと言えるかを1行足してね → https://github.com/commons-ground/ground/blob/main/docs/trials.md`);
+  return out;
+}
+
+// 篩が「成功」と記録されても、カードができていなければ成果は無い。〔提案〕の Issue が1日たっても篩のラベルもコメントも無いものを数える
+async function checkSieveOutcome() {
+  const out = [];
+  for (const repo of HEALTH_REPOS) {
+    const res = await fetch(`https://api.github.com/repos/${repo}/issues?state=open&per_page=100`, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "discord-agents" },
+    });
+    if (!res.ok) throw new Error(`${repo} issues ${res.status}`);
+    const stuck = (await res.json()).filter(
+      (i) =>
+        !i.pull_request &&
+        i.title.startsWith("〔提案〕") &&
+        Date.now() - Date.parse(i.created_at) > DAY &&
+        !(i.labels || []).some((l) => l.name.startsWith("篩")) &&
+        i.comments === 0,
+    );
+    if (stuck.length)
+      out.push(`🧺 ${repo.split("/")[1]} に、1日たっても篩のカードになっていない〔提案〕が ${stuck.length} 件（例：#${stuck[0].number}）。篩の仕事が成功と出ていても、書き込みがはじかれていないか見てね → ${stuck[0].html_url}`);
+  }
+  return out;
 }
 
 // ほかの Worker から、サービスバインディングで呼ぶ入口。外の URL からは呼べない。
