@@ -35,7 +35,7 @@ jobs:
   sieve:
     # 提案の出来事だけで動く。篩自身が作ったカードやコメントでは動かない（往復を防ぐ）
     if: >-
-      github.event_name == 'repository_dispatch' ||
+      github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' && github.event.issue.user.type != 'Bot' && (contains(github.event.issue.labels.*.name, '篩') || startsWith(github.event.issue.title, '〔提案〕'))) ||
       (github.event_name == 'issue_comment' && !github.event.issue.pull_request && contains(github.event.issue.labels.*.name, '篩') && github.event.comment.user.type != 'Bot')
     runs-on: ubuntu-latest
@@ -85,6 +85,7 @@ jobs:
           MODEL: ${{ inputs.model }}
           MAX_TURNS: ${{ inputs.max_turns }}
           CROSS_ON: ${{ steps.cross.outputs.on }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           G="$RUNNER_TEMP/ground"
@@ -111,6 +112,11 @@ jobs:
               jq '{kind: (if .action == "sieve-intake" then "discord-message" elif .action == "sieve-remember" then "ai-memory" else "discord-propose" end), text: .client_payload.text, proposer: .client_payload.user_name, author: (.client_payload.source_author // .client_payload.user_name), link: (.client_payload.source_link // ""), channel_id: (.client_payload.channel_id // ""), message_id: (.client_payload.message_id // "")}' "$EVENT_PATH_JSON" > .sieve/event.json ;;
             issues)
               jq '{kind: "issue-opened", number: .issue.number, url: .issue.html_url, title: .issue.title, body: .issue.body, proposer: .issue.user.login}' "$EVENT_PATH_JSON" > .sieve/event.json ;;
+            workflow_dispatch)
+              # 取りこぼした提案の Issue を、人が番号を指定して運び直す（開いたときと同じに扱う）
+              N=$(jq -r '.inputs.issue // ""' "$EVENT_PATH_JSON")
+              [ -n "$N" ] || { echo "::error::issue の番号が無い"; exit 1; }
+              gh api "repos/$GITHUB_REPOSITORY/issues/$N" | jq '{kind: "issue-opened", number: .number, url: .html_url, title: .title, body: .body, proposer: .user.login}' > .sieve/event.json ;;
             issue_comment)
               jq '{kind: "issue-comment", number: .issue.number, url: .issue.html_url, title: .issue.title, comment: .comment.body, commenter: .comment.user.login}' "$EVENT_PATH_JSON" > .sieve/event.json ;;
           esac
