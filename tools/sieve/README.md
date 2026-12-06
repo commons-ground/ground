@@ -25,6 +25,7 @@
 | 篩の手順 | `plugins/core/skills/sieve/SKILL.md` |
 | 書き込みの門（点検してから書く。Discord への知らせ・返事、見直しの声を数える） | `tools/sieve/safe.py`（知らせは呼び出し側の `config.json` の `sieve_channel`、無ければ `#お知らせ`） |
 | 提案の様式 | `.github/ISSUE_TEMPLATE/proposal.yml` |
+| 判定の試験集（判定の文を変えるときに前後で全件流す） | `tools/sieve/eval/`（[README](eval/README.md)） |
 
 ## 呼び出し側の workflow（各コモンズのリポジトリ）
 
