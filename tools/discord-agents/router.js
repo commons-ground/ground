@@ -30,7 +30,8 @@
 //   変数    DISCORD_PUBLIC_KEY   Discord のコマンドの受け口（/interactions）で署名を確かめる公開キー（interactions.js）
 //   変数    COMMANDS_REPO        コマンドを渡す先のリポジトリ（例 commons-ground/winegrowers）
 //   変数    HEALTH_CHANNEL       （任意）健康診断の知らせ先のチャンネル名。既定は「お知らせ」
-//   変数    COMMONS_AI           （任意）JSON {"repo": "commons-ground/winegrowers", "user_id": "ボットのユーザーID"}。
+//                                週のまとめ（月曜の朝、先週マージされたプルリクエストの題）も、同じチャンネルに出す
+//   変数    COMMONS_AI          （任意）JSON {"repo": "commons-ground/winegrowers", "user_id": "ボットのユーザーID"}。
 //                                あれば、コモンズのAI（ボット）へのメンションを拾い、/ai と同じ AI に答えさせる
 //                                （そのリポジトリに discord-mention の repository_dispatch を送る）。
 //                                #提案 でのメンションは篩が受け持つので、ここでは拾わない
@@ -61,6 +62,7 @@ export default {
     if (!alive) ctx.waitUntil(poll(env));
     ctx.waitUntil(checkThinking(env).catch((e) => console.log(`thinking check: ${e.message}`)));
     ctx.waitUntil(healthCheck(env).catch((e) => console.log(`health check: ${e.message}`)));
+    ctx.waitUntil(weeklyDigest(env).catch((e) => console.log(`weekly digest: ${e.message}`)));
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -186,6 +188,44 @@ async function healthCheck(env) {
       ...found.map((f) => `- ${f}`),
     ].join("\n");
     await dispatchCommonsAi(env, ai, ch, { id: posted.id, content: question, author: { id: "", bot: false } }).catch((e) => console.log(`health triage: ${e.message}`));
+  }
+}
+
+// ── 週のまとめ（月曜の朝8時以降の最初の見回りで、週1回） ──────────────────
+// 小は1件ずつ知らせないので、Discord だけ見ている人にも週の全体が見えるよう、
+// 先週1週間にマージされたプルリクエストの題を並べて #お知らせ に出す。Claude は使わない（題を並べるだけ）。
+// 何も入っていない週は出さない。知らせ先は健康診断と同じ（変数 HEALTH_CHANNEL、既定は「お知らせ」）
+async function weeklyDigest(env) {
+  const { date, hour } = jstNow();
+  const monday = new Date(Date.parse(date)).getUTCDay() === 1;
+  if (!monday || hour < 8) return;
+  const key = `digest:${date}`;
+  if (await env.STATE.get(key)) return;
+  await env.STATE.put(key, "1", { expirationTtl: 2 * 86400 });
+  try {
+    const lines = [];
+    for (const repo of HEALTH_REPOS) {
+      const res = await fetch(`https://api.github.com/repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100`, {
+        headers: { Accept: "application/vnd.github+json", "User-Agent": "discord-agents" },
+      });
+      if (!res.ok) throw new Error(`${repo} pulls ${res.status}`);
+      for (const p of await res.json()) {
+        if (!p.merged_at || Date.now() - Date.parse(p.merged_at) > 7 * DAY) continue;
+        lines.push({ at: p.merged_at, text: `- ${repo.split("/")[1]}#${p.number} ${p.title.replace(/\s+/g, " ").slice(0, 80)}` });
+      }
+    }
+    if (!lines.length) return;
+    lines.sort((a, b) => (a.at < b.at ? -1 : 1));
+    const head = `📰 先週コモンズに入ったもの（${lines.length} 件）`;
+    let body = lines.map((l) => l.text).join("\n");
+    if (head.length + body.length > 1800) body = body.slice(0, 1700).replace(/\n[^\n]*$/, "") + "\n- …（続きは各リポジトリのプルリクエスト一覧で）";
+    const name = env.HEALTH_CHANNEL || "お知らせ";
+    const ch = (await discord(env, "GET", `/guilds/${env.DISCORD_GUILD_ID}/channels`)).find((c) => c.type === 0 && c.name === name);
+    if (!ch) return console.log(`digest: channel ${name} not found`);
+    await discord(env, "POST", `/channels/${ch.id}/messages`, { content: `${head}\n${body}`, allowed_mentions: { parse: [] } });
+  } catch (e) {
+    await env.STATE.delete(key); // 出せなかったときは、次の見回りでやり直す
+    throw e;
   }
 }
 
