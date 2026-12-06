@@ -135,6 +135,8 @@ async function welcomeOnApproval(env, d) {
 //   - 見直し日を過ぎた試行と、「効いたと言える印」が空の試行（docs/trials.md の「試行中」の行）
 //   - 1日たっても篩のカードになっていない〔提案〕の Issue（篩が「成功」でも成果が出ていないとき）
 //   - 門番（guard）の成功の記録なしに入った PR（安全策が本当に走っているか）
+//   - 起動に失敗した（startup_failure）実行が、この1日にあるか（ground・winegrowers）
+//   - 知らせを出した日は、コモンズのAIに一次調査を頼み、知らせへの返信で答えさせる（COMMONS_AI があるとき）
 //   - 見張り（core の scout）が20日以上回っていない（docs/scout/ledger.md の「最後に回った日」）
 // 変数 HEALTH_CHANNEL（任意）で知らせる先のチャンネル名を変えられる
 const RAW = "https://raw.githubusercontent.com/commons-ground";
@@ -163,6 +165,7 @@ async function healthCheck(env) {
   await part("invites", () => checkInvites(env));
   await part("prs", () => checkPulls());
   await part("guard", () => checkGuardRan());
+  await part("startup", () => checkStartupFailures());
   await part("trials", () => checkTrials(date));
   await part("sieve", () => checkSieveOutcome());
   await part("scout", () => checkScout(date));
@@ -172,7 +175,18 @@ async function healthCheck(env) {
   const ch = (await discord(env, "GET", `/guilds/${env.DISCORD_GUILD_ID}/channels`)).find((c) => c.type === 0 && c.name === name);
   if (!ch) return console.log(`health: channel ${name} not found`);
   const text = [`🩺 きょうの健康診断：気になるところが ${found.length} 件あったよ`, ...found.map((f) => `- ${f}`)].join("\n");
-  await discord(env, "POST", `/channels/${ch.id}/messages`, { content: text.slice(0, 1900), allowed_mentions: { parse: [] } });
+  const posted = await discord(env, "POST", `/channels/${ch.id}/messages`, { content: text.slice(0, 1900), allowed_mentions: { parse: [] } });
+  // 知らせを出した日だけ、コモンズのAI（/ai と同じ、読むだけの道具）に一次調査を頼む。答えは知らせへの返信になる
+  const ai = await withBotRoles(env, json(env.COMMONS_AI, null));
+  if (ai?.repo && posted?.id && (await underLimit(env, "commons-ai"))) {
+    const question = [
+      "きょうの健康診断の知らせについて、一次調査をしてください。読むだけで、何も書き換えないでください。",
+      "返信には3つを書きます：何が起きていそうか／確かめた所（見た記録や画面の場所）／人にしてほしいこと。分からないことは「確かめていない」と書きます。",
+      "",
+      ...found.map((f) => `- ${f}`),
+    ].join("\n");
+    await dispatchCommonsAi(env, ai, ch, { id: posted.id, content: question, author: { id: "", bot: false } }).catch((e) => console.log(`health triage: ${e.message}`));
+  }
 }
 
 // 常時接続のつなぎ直しが多すぎないか（Discord は1日約1000回でボットの鍵を作り直してしまう）
@@ -240,6 +254,20 @@ async function checkGuardRan() {
       const labeled = (p.labels || []).some((l) => l.name === "確認済み");
       if (!ok && !labeled) out.push(`🚨 ${repo.split("/")[1]}#${p.number}「${p.title}」が、門番（guard）の成功の記録なしに入ってる → ${p.html_url}`);
     }
+  }
+  return out;
+}
+
+// 仕事が動き出す前に落ちた（startup_failure）実行。門番が起動できないと自動マージが全部止まる（2026-12-03）
+async function checkStartupFailures() {
+  const out = [];
+  for (const repo of HEALTH_REPOS) {
+    const res = await fetch(`https://api.github.com/repos/${repo}/actions/runs?status=startup_failure&per_page=20`, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "discord-agents" },
+    });
+    if (!res.ok) throw new Error(`${repo} runs ${res.status}`);
+    const runs = ((await res.json()).workflow_runs || []).filter((r) => Date.now() - Date.parse(r.created_at) < DAY);
+    if (runs.length) out.push(`🛑 ${repo.split("/")[1]} で、この1日に ${runs.length} 件の実行が起動に失敗した（例：${runs[0].name}）→ ${runs[0].html_url}`);
   }
   return out;
 }
