@@ -7,6 +7,13 @@ on:
     types: [opened]
   issue_comment:
     types: [created]
+  # 取りこぼした提案（篩が動かなかった・はじかれた）を、番号を指定して運び直す
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: 運び直す提案の Issue の番号
+        required: true
+        type: string
 
 permissions:
   contents: write
