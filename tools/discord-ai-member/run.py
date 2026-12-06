@@ -141,29 +141,57 @@ def record_usage(p: dict, info: dict, message_id: str) -> None:
         f.write(f"| {day} | {kind} | {skills} | {ref_of(message_id)} |\n")
 
 
-def recent_messages(channel_id: str, limit: int) -> str:
-    """チャンネルの直近のやりとりを、古い順の文字にする（ボットの鍵があるときだけ）。"""
+THREAD_TYPES = (10, 11, 12)  # お知らせ・公開・非公開のスレッド
+
+
+def thread_starter(channel: dict, headers: dict) -> list:
+    """スレッドの元の発言（親チャンネルにある。スレッドと同じ ID）。取れなければ空。"""
+    try:
+        r = requests.get(f"{API}/channels/{channel.get('parent_id')}/messages/{channel['id']}",
+                         headers=headers, timeout=30)
+        return [r.json()] if r.ok else []
+    except requests.RequestException:
+        return []
+
+
+def recent_messages(channel_id: str, limit: int, thread_limit: int = 100) -> tuple[str, bool]:
+    """呼ばれた場所のやりとりを、古い順の文字にする（ボットの鍵があるときだけ）。
+    スレッドなら、元の発言とスレッドの発言（上限 thread_limit 件）。チャンネルなら直近 limit 件。
+    返すのは（文字、スレッドか）。"""
     token = os.environ.get("DISCORD_BOT_TOKEN", "")
     if not (token and channel_id and limit):
-        return ""
+        return "", False
+    headers = {"Authorization": f"Bot {token}"}
+    is_thread, starter = False, []
+    try:
+        c = requests.get(f"{API}/channels/{channel_id}", headers=headers, timeout=30)
+        if c.ok and c.json().get("type") in THREAD_TYPES:
+            is_thread = True
+            starter = thread_starter(c.json(), headers)
+            limit = min(max(thread_limit, limit), 100)  # Discord は1回100件まで
+    except requests.RequestException:
+        pass  # 種類が分からなければチャンネルとして読む
     try:
         r = requests.get(
             f"{API}/channels/{channel_id}/messages",
             params={"limit": limit},
-            headers={"Authorization": f"Bot {token}"},
+            headers=headers,
             timeout=30,
         )
         r.raise_for_status()
     except requests.RequestException as e:
         print(f"チャンネルを読めなかった: {type(e).__name__}")
-        return ""
+        return "", False
+    msgs = list(reversed(r.json()))
+    if starter and not any(m.get("id") == starter[0].get("id") for m in msgs):
+        msgs = starter + msgs
     lines = []
-    for m in reversed(r.json()):
+    for m in msgs:
         a = m.get("author", {})
         who = (m.get("member") or {}).get("nick") or a.get("global_name") or a.get("username") or "?"
         if m.get("content"):
             lines.append(f"{who}：{m['content']}")
-    return "\n".join(lines)
+    return "\n".join(lines), is_thread
 
 
 def plugin_dirs(roots: list[Path], exclude: list[str]) -> tuple[list[dict], dict]:
@@ -303,7 +331,11 @@ def main() -> int:
     roots = [Path(x) for x in os.environ.get("PLUGIN_ROOTS", "").split(":") if x]
     plugins, origins = plugin_dirs(roots, config.get("exclude_plugins", []))
     where = platform(p)
-    history = recent_messages(p.get("channel_id", ""), config.get("history_messages", 20)) if where == "discord" else ""
+    history, in_thread = ("", False)
+    if where == "discord":
+        history, in_thread = recent_messages(p.get("channel_id", ""), config.get("history_messages", 20),
+                                             config.get("thread_history_messages", 100))
+    scope = "このスレッドの元の発言と、これまでのやりとり（古い順）" if in_thread else "このチャンネルの直近のやりとり（古い順）"
     place = (
         f"LINE の{'グループ' if p.get('in_group') else '1対1のトーク'}で、{p.get('user_name') or '参加者'}さんが質問しました"
         if where == "line"
@@ -312,7 +344,7 @@ def main() -> int:
     )
     prompt = (
         f"{place}（コモンズ「{config.get('community', 'コモンズ')}」）。{config.get('name', 'AI')}として答えてください。\n\n"
-        + (f"参考：このチャンネルの直近のやりとり（古い順）\n---\n{history}\n---\n\n" if history else "")
+        + (f"参考：{scope}\n---\n{history}\n---\n\n" if history else "")
         + f"質問：{question}"
     )
     system_prompt = build_system_prompt(member_md, p.get("user_name", ""), memory_md, where)

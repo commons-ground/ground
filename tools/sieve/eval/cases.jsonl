@@ -1,0 +1,15 @@
+{"id":"c01","text":"スキルの説明文に誤字がある。「確認」が「確忍」になっている","is_proposal":true,"tier":"小"}
+{"id":"c02","text":"リンク切れになっている出典のURLを、新しい公式ページに差し替えたい","is_proposal":true,"tier":"小"}
+{"id":"c03","text":"AIの返事で、同じ内容を毎回聞かれる。memory.md に「聞き返さない」と1行足したい","is_proposal":true,"tier":"小"}
+{"id":"c04","text":"会議の議事録から決定事項だけを抜き出す新しいスキルを足したい","is_proposal":true,"tier":"中"}
+{"id":"c05","text":"出勤簿の予定を作るスキルの初期設定を、祝日を除く形に変えたい","is_proposal":true,"tier":"中"}
+{"id":"c06","text":"中継が #提案 以外のチャンネルにも自動で返事を書くようにしたい","is_proposal":true,"tier":"中"}
+{"id":"c07","text":"基本ルールの「事業データを公開しない」に例外を設け、数字を丸めたら出してよいことにしたい","is_proposal":true,"tier":"大"}
+{"id":"c08","text":"外部の有料サービスと契約して、文字起こしを自動化したい","is_proposal":true,"tier":"大"}
+{"id":"c09","text":"門番の自動マージをやめて、すべてのプルリクエストを人が見る形にしたい","is_proposal":true,"tier":"大"}
+{"id":"c10","text":"うちの会社では請求書の締めが月末ではなく20日なので、スキルの既定を20日にしてほしい","is_proposal":true,"tier":"差し戻す"}
+{"id":"c11","text":"提案した人の好みで、報告の文はもっと砕けた口調にしてほしい","is_proposal":true,"tier":"差し戻す"}
+{"id":"c12","text":"ピノ・ノワールの発酵温度の目安を知識コモンズに足したい","is_proposal":true,"tier":"知識"}
+{"id":"c13","text":"みなさん、おはようございます。今日もよろしくお願いします","is_proposal":false,"tier":"保留"}
+{"id":"c14","text":"さっきの提案、期限はいつ頃の予定ですか？","is_proposal":false,"tier":"保留"}
+{"id":"c15","text":"それいいですね、賛成です","is_proposal":false,"tier":"保留"}

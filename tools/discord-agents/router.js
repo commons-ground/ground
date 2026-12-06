@@ -139,8 +139,12 @@ async function welcomeOnApproval(env, d) {
 //   - 鍵の台帳（tools/health/keys.json、値は書かない）：期限まで14日を切った鍵
 //   - Discord の招待：あと3日で切れる、または残り回数が1以下（招待を読む権限が無ければ飛ばす）
 //   - 1日以上動きのない、下書きでないプルリクエスト（ground・winegrowers）
-//   - 見直し日を過ぎた試行（docs/trials.md の「試行中」の行）
+//   - 見直し日を過ぎた試行と、「効いたと言える印」が空の試行（docs/trials.md の「試行中」の行）
+//   - 1日たっても篩のカードになっていない〔提案〕の Issue（篩が「成功」でも成果が出ていないとき）
 //   - 門番（guard）の成功の記録なしに入った PR（安全策が本当に走っているか）
+//   - 起動に失敗した（startup_failure）実行が、この1日にあるか（ground・winegrowers）
+//   - 知らせを出した日は、コモンズのAIに一次調査を頼み、知らせへの返信で答えさせる（COMMONS_AI があるとき）
+//   - 見張り（core の scout）が20日以上回っていない（docs/scout/ledger.md の「最後に回った日」）
 // 変数 HEALTH_CHANNEL（任意）で知らせる先のチャンネル名を変えられる
 const RAW = "https://raw.githubusercontent.com/commons-ground";
 const HEALTH_REPOS = ["commons-ground/ground", "commons-ground/winegrowers"];
@@ -168,14 +172,28 @@ async function healthCheck(env) {
   await part("invites", () => checkInvites(env));
   await part("prs", () => checkPulls());
   await part("guard", () => checkGuardRan());
+  await part("startup", () => checkStartupFailures());
   await part("trials", () => checkTrials(date));
+  await part("sieve", () => checkSieveOutcome());
+  await part("scout", () => checkScout(date));
   await part("gateway", () => checkGateway(env));
   if (!found.length) return;
   const name = env.HEALTH_CHANNEL || "お知らせ";
   const ch = (await discord(env, "GET", `/guilds/${env.DISCORD_GUILD_ID}/channels`)).find((c) => c.type === 0 && c.name === name);
   if (!ch) return console.log(`health: channel ${name} not found`);
   const text = [`🩺 きょうの健康診断：気になるところが ${found.length} 件あったよ`, ...found.map((f) => `- ${f}`)].join("\n");
-  await discord(env, "POST", `/channels/${ch.id}/messages`, { content: text.slice(0, 1900), allowed_mentions: { parse: [] } });
+  const posted = await discord(env, "POST", `/channels/${ch.id}/messages`, { content: text.slice(0, 1900), allowed_mentions: { parse: [] } });
+  // 知らせを出した日だけ、コモンズのAI（/ai と同じ、読むだけの道具）に一次調査を頼む。答えは知らせへの返信になる
+  const ai = await withBotRoles(env, json(env.COMMONS_AI, null));
+  if (ai?.repo && posted?.id && (await underLimit(env, "commons-ai"))) {
+    const question = [
+      "きょうの健康診断の知らせについて、一次調査をしてください。読むだけで、何も書き換えないでください。",
+      "返信には3つを書きます：何が起きていそうか／確かめた所（見た記録や画面の場所）／人にしてほしいこと。分からないことは「確かめていない」と書きます。",
+      "",
+      ...found.map((f) => `- ${f}`),
+    ].join("\n");
+    await dispatchCommonsAi(env, ai, ch, { id: posted.id, content: question, author: { id: "", bot: false } }).catch((e) => console.log(`health triage: ${e.message}`));
+  }
 }
 
 // 常時接続のつなぎ直しが多すぎないか（Discord は1日約1000回でボットの鍵を作り直してしまう）
@@ -190,6 +208,16 @@ async function checkGateway(env) {
 }
 
 const daysUntil = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
+
+// 見張り（外の知見の定期の見回り）が黙って止まっていないか。止まっても誰も気づかないのがいちばん危ない
+async function checkScout(today) {
+  const res = await fetch(`${RAW}/ground/main/docs/scout/ledger.md`);
+  if (!res.ok) throw new Error(`scout ledger ${res.status}`);
+  const m = (await res.text()).match(/最後に回った日：(\d{4}-\d{2}-\d{2})/);
+  if (!m) return ["🔭 見張りの台帳に「最後に回った日」が見つからない（docs/scout/ledger.md）"];
+  const d = -daysUntil(today, m[1]);
+  return d >= 20 ? [`🔭 外の知見の見張りが ${d} 日回っていないよ（最後は ${m[1]}）。Claude の定期のタスクが止まっていないか見てね`] : [];
+}
 
 async function checkKeys(today) {
   const res = await fetch(`${RAW}/ground/main/tools/health/keys.json`);
@@ -237,6 +265,20 @@ async function checkGuardRan() {
   return out;
 }
 
+// 仕事が動き出す前に落ちた（startup_failure）実行。門番が起動できないと自動マージが全部止まる（2026-12-03）
+async function checkStartupFailures() {
+  const out = [];
+  for (const repo of HEALTH_REPOS) {
+    const res = await fetch(`https://api.github.com/repos/${repo}/actions/runs?status=startup_failure&per_page=20`, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "discord-agents" },
+    });
+    if (!res.ok) throw new Error(`${repo} runs ${res.status}`);
+    const runs = ((await res.json()).workflow_runs || []).filter((r) => Date.now() - Date.parse(r.created_at) < DAY);
+    if (runs.length) out.push(`🛑 ${repo.split("/")[1]} で、この1日に ${runs.length} 件の実行が起動に失敗した（例：${runs[0].name}）→ ${runs[0].html_url}`);
+  }
+  return out;
+}
+
 async function checkPulls() {
   const out = [];
   for (const repo of HEALTH_REPOS) {
@@ -255,11 +297,36 @@ async function checkPulls() {
 async function checkTrials(today) {
   const res = await fetch(`${RAW}/ground/main/docs/trials.md`);
   if (!res.ok) throw new Error(`trials.md ${res.status}`);
-  const late = (await res.text())
-    .split("\n")
-    .map((l) => l.split("|").map((c) => c.trim()))
+  const rows = (await res.text()).split("\n").map((l) => l.split("|").map((c) => c.trim()));
+  const late = rows
     .filter((c) => c.length >= 8 && c[6] && c[6].includes("試行中") && /^\d{4}-\d{2}-\d{2}$/.test(c[5]) && c[5] < today);
-  return late.length ? [`🧪 見直し日を過ぎた試行が ${late.length} 件（例：${late[0][2]}）→ https://github.com/commons-ground/ground/blob/main/docs/trials.md`] : [];
+  const out = late.length ? [`🧪 見直し日を過ぎた試行が ${late.length} 件（例：${late[0][2]}）→ https://github.com/commons-ground/ground/blob/main/docs/trials.md`] : [];
+  // 効いたと言える印（7列目）が空の「試行中」の行。印が無いと、見直しが 👍・👎 の声だけで決まる
+  const noMark = rows.filter((c) => c.length >= 8 && c[6] && c[6].includes("試行中") && !(c[7] || "").replace(/[-\s]/g, ""));
+  if (noMark.length) out.push(`🎯 「効いたと言える印」が空の試行が ${noMark.length} 件（例：${noMark[0][2]}）。どの記録で効いたと言えるかを1行足してね → https://github.com/commons-ground/ground/blob/main/docs/trials.md`);
+  return out;
+}
+
+// 篩が「成功」と記録されても、カードができていなければ成果は無い。〔提案〕の Issue が1日たっても篩のラベルもコメントも無いものを数える
+async function checkSieveOutcome() {
+  const out = [];
+  for (const repo of HEALTH_REPOS) {
+    const res = await fetch(`https://api.github.com/repos/${repo}/issues?state=open&per_page=100`, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "discord-agents" },
+    });
+    if (!res.ok) throw new Error(`${repo} issues ${res.status}`);
+    const stuck = (await res.json()).filter(
+      (i) =>
+        !i.pull_request &&
+        i.title.startsWith("〔提案〕") &&
+        Date.now() - Date.parse(i.created_at) > DAY &&
+        !(i.labels || []).some((l) => l.name.startsWith("篩")) &&
+        i.comments === 0,
+    );
+    if (stuck.length)
+      out.push(`🧺 ${repo.split("/")[1]} に、1日たっても篩のカードになっていない〔提案〕が ${stuck.length} 件（例：#${stuck[0].number}）。篩の仕事が成功と出ていても、書き込みがはじかれていないか見てね → ${stuck[0].html_url}`);
+  }
+  return out;
 }
 
 // ほかの Worker から、サービスバインディングで呼ぶ入口。外の URL からは呼べない。
@@ -700,6 +767,8 @@ function mentionsCommonsAi(m, ai) {
   if (!id) return false;
   const content = m.content || "";
   if ((m.mentions || []).some((u) => u.id === id) || content.includes(`<@${id}>`) || content.includes(`<@!${id}>`)) return true;
+  // コモンズのAIの発言への返信（Discord の返信機能）は、メンションなしでも呼びかけとみなす。決まった規則だけで判定する
+  if (m.type === 19 && m.referenced_message?.author?.id === id) return true;
   // Discord の候補で、ボットのユーザーではなく、ボットに付くロール（同じ名前）を選んだとき
   return (ai.roles || []).some((r) => (m.mention_roles || []).includes(r) || content.includes(`<@&${r}>`));
 }

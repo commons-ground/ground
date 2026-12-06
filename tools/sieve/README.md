@@ -11,6 +11,7 @@
 | コモンズの AI の返事に〔覚えておく〕が出る | 返事の仕事（`discord-ai-member.yml`）の最後の小さな仕事が repository_dispatch `sieve-remember` を送る |
 | 提案の Issue を作る（様式「提案（篩にかける）」、またはタイトルが「〔提案〕」） | GitHub の `issues: opened` |
 | カード（ラベル「篩」の Issue）にコメントが付く | GitHub の `issue_comment: created` |
+| 取りこぼした提案を運び直す（篩が動かなかった・書き込みがはじかれた） | ground では Actions の sieve-here を「Run workflow」で、Issue の番号を入れて起こす（`workflow_dispatch`、開いたときと同じに扱う） |
 
 見直しの日が過ぎた試行は、どの出来事で動いたときもついでに1件見ます。提案が来ない間は見直しも止まりますが、そのあいだは困る人もいないので、そのままにします。
 
@@ -24,6 +25,7 @@
 | 篩の手順 | `plugins/core/skills/sieve/SKILL.md` |
 | 書き込みの門（点検してから書く。Discord への知らせ・返事、見直しの声を数える） | `tools/sieve/safe.py`（知らせは呼び出し側の `config.json` の `sieve_channel`、無ければ `#お知らせ`） |
 | 提案の様式 | `.github/ISSUE_TEMPLATE/proposal.yml` |
+| 判定の試験集（判定の文を変えるときに前後で全件流す） | `tools/sieve/eval/`（[README](eval/README.md)） |
 
 ## 呼び出し側の workflow（各コモンズのリポジトリ）
 

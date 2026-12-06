@@ -1,0 +1,30 @@
+{
+  "rules": {
+    "preset-ja-technical-writing": {
+      "sentence-length": {
+        "max": 60,
+        "skipPatterns": [
+          "/https?:\\/\\/\\S+/",
+          "/`[^`]*`/"
+        ]
+      },
+      "no-exclamation-question-mark": false,
+      "ja-no-mixed-period": false,
+      "no-doubled-joshi": {
+        "strict": false
+      },
+      "no-mix-dearu-desumasu": {
+        "preferInHeader": "",
+        "preferInBody": "",
+        "preferInList": "",
+        "strict": false
+      }
+    },
+    "@textlint-ja/preset-ai-writing": true,
+    "prh": {
+      "rulePaths": [
+        "./prh.yml"
+      ]
+    }
+  }
+}
