@@ -169,6 +169,11 @@ jobs:
           [ -n "$D" ] || exit 0
           { echo "### はじかれた道具"; echo "$D" | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
           echo "$D"
+          # 門（safe.py）を通す書き込みがはじかれたら、カードは書かれていない。「成功」で終えずに失敗にして、気づけるようにする
+          if echo "$D" | grep -q 'safe\.py'; then
+            echo "::error::門（safe.py）を通す書き込みがはじかれた。篩のカード・コメントは書かれていない"
+            exit 1
+          fi
       - name: '#提案 に直接書いた発言なら、その発言に篩のカードを返す'
         if: always() && github.event_name == 'repository_dispatch' && github.event.action == 'sieve-intake'
         env:
