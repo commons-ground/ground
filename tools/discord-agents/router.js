@@ -800,6 +800,8 @@ function mentionsCommonsAi(m, ai) {
   if (!id) return false;
   const content = m.content || "";
   if ((m.mentions || []).some((u) => u.id === id) || content.includes(`<@${id}>`) || content.includes(`<@!${id}>`)) return true;
+  // コモンズのAIの発言への返信（Discord の返信機能）は、メンションなしでも呼びかけとみなす。決まった規則だけで判定する
+  if (m.type === 19 && m.referenced_message?.author?.id === id) return true;
   // Discord の候補で、ボットのユーザーではなく、ボットに付くロール（同じ名前）を選んだとき
   return (ai.roles || []).some((r) => (m.mention_roles || []).includes(r) || content.includes(`<@&${r}>`));
 }
