@@ -35,6 +35,8 @@
 //                                あれば、コモンズのAI（ボット）へのメンションを拾い、/ai と同じ AI に答えさせる
 //                                （そのリポジトリに discord-mention の repository_dispatch を送る）。
 //                                #提案 でのメンションは篩が受け持つので、ここでは拾わない
+//   変数    LINE                 （任意）JSON {"repo": "commons-ground/winegrowers"}。あれば /line で LINE の入口を受け持つ。
+//                                ほかに要る secret と決まりは line.js の冒頭
 //
 // 守ること
 //   - 分身の返事は「🤖 ひろしのAI」と名乗って投稿する。@ で呼べるのは AI 用ロールと、その分身の持ち主だけ
@@ -43,6 +45,7 @@
 
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { handleInteraction, notifyFail } from "./interactions.js";
+import { handleLine } from "./line.js";
 
 const API = "https://discord.com/api/v10";
 const MAX_HOPS = 3;
@@ -78,6 +81,10 @@ export default {
         const r = await dispatchRepo(env, env.COMMANDS_REPO, payload).catch((e) => ({ ok: false, status: e.message }));
         if (!r.ok) await notifyFail(payload, failText);
       });
+    }
+    // LINE の受け口（line.js）。Discord の /ai と同じコモンズのAIに渡す
+    if (url.pathname === "/line" && request.method === "POST") {
+      return handleLine(request, env, ctx, (repo, payload) => dispatchRepo(env, repo, payload));
     }
     // Notion のオートメーション「Webhookを送信する」の受け口。各自のリポジトリに repository_dispatch で知らせる
     if (url.pathname.startsWith("/notion/") && request.method === "POST") return notionHook(request, env, url);
