@@ -1,0 +1,22 @@
+# writing-for-humans の6「AI に多い言い回し」と、言い換えの目安。見つけたら同僚に話す言い回しに直す。
+# 足すときは、人に2回以上直された言い回しだけ（1回で決まりにしない）。
+version: 1
+rules:
+  - expected: 確かにする
+    pattern: /を?担保(する|し|され)?/
+    prh: 「担保」は硬い。何をどう確かめるかを書く
+  - expected: 切れ目なく
+    pattern: シームレス
+    prh: 何がどうつながるかを具体で書く
+  - expected: 全部を
+    pattern: /包括的(な|に)?/
+    prh: 何を含むかを並べる
+  - expected: 〜で見ると
+    pattern: /の観点から/
+    prh: 硬い漢語。「〜で見ると」「〜としては」
+  - expected: （言い切る）
+    pattern: /重要なのは/
+    prh: 大事なことは前置きせず、そのまま書く
+  - expected: （消す）
+    pattern: /^まとめると[、，]/m
+    prh: まとめの前置きは要らない
