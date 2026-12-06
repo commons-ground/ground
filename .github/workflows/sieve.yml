@@ -35,7 +35,7 @@ jobs:
   sieve:
     # 提案の出来事だけで動く。篩自身が作ったカードやコメントでは動かない（往復を防ぐ）
     if: >-
-      github.event_name == 'repository_dispatch' ||
+      github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' && github.event.issue.user.type != 'Bot' && (contains(github.event.issue.labels.*.name, '篩') || startsWith(github.event.issue.title, '〔提案〕'))) ||
       (github.event_name == 'issue_comment' && !github.event.issue.pull_request && contains(github.event.issue.labels.*.name, '篩') && github.event.comment.user.type != 'Bot')
     runs-on: ubuntu-latest
@@ -85,6 +85,7 @@ jobs:
           MODEL: ${{ inputs.model }}
           MAX_TURNS: ${{ inputs.max_turns }}
           CROSS_ON: ${{ steps.cross.outputs.on }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           G="$RUNNER_TEMP/ground"
@@ -111,6 +112,11 @@ jobs:
               jq '{kind: (if .action == "sieve-intake" then "discord-message" elif .action == "sieve-remember" then "ai-memory" else "discord-propose" end), text: .client_payload.text, proposer: .client_payload.user_name, author: (.client_payload.source_author // .client_payload.user_name), link: (.client_payload.source_link // ""), channel_id: (.client_payload.channel_id // ""), message_id: (.client_payload.message_id // "")}' "$EVENT_PATH_JSON" > .sieve/event.json ;;
             issues)
               jq '{kind: "issue-opened", number: .issue.number, url: .issue.html_url, title: .issue.title, body: .issue.body, proposer: .issue.user.login}' "$EVENT_PATH_JSON" > .sieve/event.json ;;
+            workflow_dispatch)
+              # 取りこぼした提案の Issue を、人が番号を指定して運び直す（開いたときと同じに扱う）
+              N=$(jq -r '.inputs.issue // ""' "$EVENT_PATH_JSON")
+              [ -n "$N" ] || { echo "::error::issue の番号が無い"; exit 1; }
+              gh api "repos/$GITHUB_REPOSITORY/issues/$N" | jq '{kind: "issue-opened", number: .number, url: .html_url, title: .title, body: .body, proposer: .user.login}' > .sieve/event.json ;;
             issue_comment)
               jq '{kind: "issue-comment", number: .issue.number, url: .issue.html_url, title: .issue.title, comment: .comment.body, commenter: .comment.user.login}' "$EVENT_PATH_JSON" > .sieve/event.json ;;
           esac
@@ -118,6 +124,11 @@ jobs:
           [ -f "$MEMBER_DIR/config.json" ] && CH=$(jq -r '.sieve_channel // ""' "$MEMBER_DIR/config.json")
           echo "SIEVE_CHANNEL=$CH" >> "$GITHUB_ENV"
           echo "SIEVE_TOOLS=$G/tools/sieve" >> "$GITHUB_ENV"
+          # 手順書の $SIEVE_TOOLS を絶対パスに置き換えて渡す。allowedTools は下の絶対パスの形だけを許すので、
+          # 変数のままのコマンドは、はじかれて何も書けない（2026-12-03、#149〜155 がカードにならなかった）
+          AGENT="$RUNNER_TEMP/sieve-agent.md"
+          sed "s|\$SIEVE_TOOLS|$G/tools/sieve|g" "$G/tools/sieve/agent.md" > "$AGENT"
+          if grep -q 'SIEVE_TOOLS' "$AGENT"; then echo "::error::手順書の \$SIEVE_TOOLS を置き換えられなかった"; exit 1; fi
           MK=""; PL=""; NAMES=""
           for root in "$GITHUB_WORKSPACE" "$G"; do
             f="$root/.claude-plugin/marketplace.json"
@@ -138,7 +149,7 @@ jobs:
             for c in status diff log show fetch checkout switch add commit rev-parse branch revert; do GIT="$GIT,Bash(git -C .sieve/ground $c:*)"; done
             # 読むだけのよく使うコマンド（cd・ls・head・tail・grep・wc）。書く道具は増やさない
             GIT="$GIT,Bash(cd:*),Bash(ls:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(wc:*)"
-            echo "args=--model $MODEL --max-turns $MAX_TURNS --append-system-prompt-file $G/tools/sieve/agent.md --allowedTools \"$GHR,$GIT,Bash(python3 $G/tools/sieve/safe.py:*),Read,Write,Edit,Glob,Grep\""
+            echo "args=--model $MODEL --max-turns $MAX_TURNS --append-system-prompt-file $AGENT --allowedTools \"$GHR,$GIT,Bash(python3 $G/tools/sieve/safe.py:*),Read,Write,Edit,Glob,Grep\""
             echo "marketplaces<<EOF"; printf '%s' "$MK"; echo "EOF"
             echo "plugins<<EOF"; printf '%s' "$PL"; echo "EOF"
           } >> "$GITHUB_OUTPUT"
@@ -169,10 +180,23 @@ jobs:
           [ -n "$D" ] || exit 0
           { echo "### はじかれた道具"; echo "$D" | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
           echo "$D"
-          # 門（safe.py）を通す書き込みがはじかれたら、カードは書かれていない。「成功」で終えずに失敗にして、気づけるようにする
+          # 門（safe.py）がはじかれたら、カード・コメント・push は1つも出ていないかもしれない。成功に見せない
           if echo "$D" | grep -q 'safe\.py'; then
-            echo "::error::門（safe.py）を通す書き込みがはじかれた。篩のカード・コメントは書かれていない"
+            echo "::error::書き込みの門（safe.py）の呼び出しがはじかれた。カードやプルリクエストが出ていないおそれがある"
             exit 1
+          fi
+
+      - name: 篩が結果を残したか
+        if: always() && steps.claude.outcome == 'success'
+        run: |
+          # 結果（.sieve/result.json）が無いか「保留」なら、提案が運ばれていない。失敗として残し、人の目に入るようにする
+          [ -f .sieve/result.json ] || { echo "::error::篩が結果（.sieve/result.json）を書かずに終わった"; exit 1; }
+          T=$(jq -r '.tier // ""' .sieve/result.json)
+          S=$(jq -r '.summary // ""' .sieve/result.json)
+          echo "篩の結果：$T $S"
+          { echo "### 篩の結果"; echo "- $T：$S"; echo "- $(jq -r '.card_url // ""' .sieve/result.json)"; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$T" = "保留" ] && echo "$S" | grep -q 'はじかれ\|書けな'; then
+            echo "::error::篩が書き込めずに保留で終わった：$S"; exit 1
           fi
       - name: '#提案 に直接書いた発言なら、その発言に篩のカードを返す'
         if: always() && github.event_name == 'repository_dispatch' && github.event.action == 'sieve-intake'
