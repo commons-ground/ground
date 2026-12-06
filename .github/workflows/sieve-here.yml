@@ -27,3 +27,5 @@ jobs:
     uses: ./.github/workflows/sieve.yml
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # 中と大の知らせを #お知らせ に出すのに要る（無いと「鍵が無く未送信」になる。2026-12-06 の #150〜155）
+      DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
