@@ -34,7 +34,7 @@ SECRET_LITERALS = [
 ]
 
 # 安全の仕組みそのもの。ここを変えるのは、門番を弱められるかどうかの話なので人に回す
-SAFETY_FILES = re.compile(r"^(tools/guard/|\.github/workflows/(guard|auto-merge)\.yml$)")
+SAFETY_FILES = re.compile(r"^(tools/guard/|\.github/workflows/(guard|guard-confirm|auto-merge)\.yml$)")
 VALUES_FILES = re.compile(r"^plugins/core/skills/basic-rules/")
 # 配られた先の端末で毎回自動で動くもの（プラグインの hook とそこから呼ぶスクリプト）。
 # 入れた全員の Claude Code で、発話や操作のたびに走るシェルなので、人が読んでから入れる
