@@ -33,7 +33,7 @@
     {
       "name": "team",
       "source": "./plugins/team",
-      "description": "組織運営・話し合い：場づくりの問い（question-design）、スライドづくり（slide-design、pptxへの上乗せ）、理事会の議事録（board-minutes）、自治体の人口と暮らしの変化の資料と当たり前カード（jichitai-mirai-data）"
+      "description": "組織運営・話し合い：場の設計の入口（ba-design）、場づくりの問い（question-design）、考えて話す型の練習づくり（warmup-design）、スライドづくり（slide-design、pptxへの上乗せ）、理事会の議事録（board-minutes）、自治体の人口と暮らしの変化の資料と当たり前カード（jichitai-mirai-data）"
     },
     {
       "name": "equipment",
