@@ -145,7 +145,7 @@ async function welcomeOnApproval(env, d) {
 //   - 1日たっても篩のカードになっていない〔提案〕の Issue（篩が「成功」でも成果が出ていないとき）
 //   - 門番（guard）の成功の記録なしに入った PR（安全策が本当に走っているか）
 //   - 起動に失敗した（startup_failure）実行が、この1日にあるか（ground・winegrowers）
-//   - 知らせを出した日は、コモンズのAIに一次調査を頼み、知らせへの返信で答えさせる（COMMONS_AI があるとき）
+//   - 知らせを出した日は、コモンズのAIに一次調査を頼み、知らせへの返信で答えさせる（COMMONS_AI があるとき）。見直し日を過ぎた試行があれば、印の記録から判定案も出させる
 //   - 見張り（core の scout）が20日以上回っていない（docs/scout/ledger.md の「最後に回った日」）
 // 変数 HEALTH_CHANNEL（任意）で知らせる先のチャンネル名を変えられる
 const RAW = "https://raw.githubusercontent.com/commons-ground";
@@ -191,6 +191,10 @@ async function healthCheck(env) {
     const question = [
       "きょうの健康診断の知らせについて、一次調査をしてください。読むだけで、何も書き換えないでください。",
       "返信には3つを書きます：何が起きていそうか／確かめた所（見た記録や画面の場所）／人にしてほしいこと。分からないことは「確かめていない」と書きます。",
+      // 順応的管理（core の adaptive-management の3）：見直し日を過ぎた試行は、人の会を待たずに印の記録から判定案を出す
+      ...(found.some((f) => f.startsWith("🧪"))
+        ? ["見直し日を過ぎた試行は、docs/trials.md の行ごとに「効いたと言える印」の記録を数え、定着・延長・取り下げの判定案を1行ずつ書きます（core の harvest の5）。数えられなかった印は「数えられない」と書きます。プルリクエストは出しません。"]
+        : []),
       "",
       ...found.map((f) => `- ${f}`),
     ].join("\n");
