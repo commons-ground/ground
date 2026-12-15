@@ -761,19 +761,46 @@ async function pollEdits(env, ai, sieve) {
 // 篩に渡す発言か。人のふつうの発言はすべて提案。ボットの発言は、通話の議事録から出た〔提案〕と、
 // 各自の Claude がコネクタ（discord_post・commons_propose）で書いたもの（末尾に「-# 名前（Claude 経由）」が付く）
 // （/propose と「コモンズに提案」でボットが書いたものは、受け口から別に篩が起きているので渡さない）
+// 長い本文を分けて投稿したもの（署名が「（Claude 経由・2/3）」の形）は、最後の1つで、前の断片とまとめて渡す（collectParts）
 function isProposal(m) {
   if (![0, 19].includes(m.type) || !(m.content || "").trim()) return false;
   if (!m.author?.bot) return true;
-  if (viaClaude(m)) return true;
+  const v = viaClaude(m);
+  if (v) return v.part === v.of;
   return (m.content || "").startsWith("〔提案〕") && (m.content || "").includes("拾った候補");
 }
 
-// コネクタ経由の発言なら、書いた人の名前と、署名を外した本文を返す
-const VIA_CLAUDE = /\n-# (.+)（Claude 経由）\s*$/;
+// コネクタ経由の発言なら、書いた人の名前と、署名を外した本文を返す。
+// 分けて投稿した長い本文は、どの断片にも「（Claude 経由・i/n）」の署名が付く（winegrowers の servers/commons-mcp の discord_post）
+const VIA_CLAUDE = /\n-# (.+?)（Claude 経由(?:・(\d+)\/(\d+))?）\s*$/;
 function viaClaude(m) {
   const content = m.content || "";
   const hit = m.author?.bot ? content.match(VIA_CLAUDE) : null;
-  return hit ? { name: hit[1].trim(), text: content.slice(0, hit.index).trim() } : null;
+  if (!hit) return null;
+  const part = Number(hit[2] || 1);
+  const of = Number(hit[3] || 1);
+  return { name: hit[1].trim(), text: content.slice(0, hit.index).trim(), part, of };
+}
+
+// 分けて投稿された提案の最後の断片 m から、同じ人の 1〜n-1 の断片を直前の発言から探し、順につないで1つの本文にする。
+// 2026-12-10、本文の前半（署名の無い断片）が篩に届かず、末尾の断片だけが「断片で読めない」と保留になった（2回）。
+// 外の知見：チャットのボットで、続けて届いた発言を1回の処理にまとめる「burst」のやり方（Chat SDK の concurrency）。
+// 足りない断片があっても、見つかった分で渡す（篩が「断片」と判断して保留にする。消えるよりよい）
+async function collectParts(env, ch, m) {
+  const v = viaClaude(m);
+  if (!v || v.of <= 1) return { text: v?.text ?? (m.content || ""), first: m };
+  const before = await discord(env, "GET", `/channels/${ch.id}/messages?before=${m.id}&limit=20`).catch(() => []);
+  before.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? 1 : -1)); // 新しい順
+  const parts = { [v.part]: { text: v.text, msg: m } };
+  for (const p of before) {
+    const pv = viaClaude(p);
+    if (!pv || pv.name !== v.name || pv.of !== v.of || pv.part >= v.part || parts[pv.part]) continue;
+    parts[pv.part] = { text: pv.text, msg: p };
+    if (pv.part === 1) break;
+  }
+  const got = Object.keys(parts).map(Number).sort((a, b) => a - b);
+  if (got.length < v.of) console.log(`sieve parts: ${got.length}/${v.of} found for ${m.id}`);
+  return { text: got.map((i) => parts[i].text).join("\n"), first: parts[got[0]].msg };
 }
 
 async function dispatchSieve(env, sieve, ch, m) {
@@ -782,6 +809,8 @@ async function dispatchSieve(env, sieve, ch, m) {
     return null;
   });
   if (!token) return;
+  // 分けて投稿された長い提案は、まとめて1つで渡す。篩の返事とリンクは、いちばん前の断片に付ける
+  const { text, first } = await collectParts(env, ch, m);
   const res = await fetch(`https://api.github.com/repos/${sieve.repo}/dispatches`, {
     method: "POST",
     headers: {
@@ -793,11 +822,11 @@ async function dispatchSieve(env, sieve, ch, m) {
     body: JSON.stringify({
       event_type: "sieve-intake",
       client_payload: {
-        text: (viaClaude(m)?.text ?? (m.content || "")).slice(0, 4000),
+        text: text.slice(0, 8000),
         user_name: viaClaude(m)?.name || m.member?.nick || m.author?.global_name || m.author?.username || "",
-        source_link: `https://discord.com/channels/${env.DISCORD_GUILD_ID}/${ch.id}/${m.id}`,
+        source_link: `https://discord.com/channels/${env.DISCORD_GUILD_ID}/${ch.id}/${first.id}`,
         channel_id: ch.id,
-        message_id: m.id,
+        message_id: first.id,
       },
     }),
   });
