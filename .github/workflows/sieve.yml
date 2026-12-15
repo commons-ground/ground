@@ -44,6 +44,10 @@ jobs:
       # 同じリポジトリの篩は1つずつ動かす（重なりの判定がぶつからないように）
       group: sieve-${{ github.repository }}
       cancel-in-progress: false
+      # 待ちを1つでなく列にする（最大100）。既定（single）では、待ちが2つ目に来ると古い待ちが cancelled になり、
+      # 続けて出た提案が消えていた（2026-12-10、#提案 の続けての投稿が2回とも1件ずつ消えた）。
+      # GitHub が 2026-05-07 に足した機能（queue: max）。cancel-in-progress: true とは一緒に使えない
+      queue: max
     permissions:
       contents: write
       issues: write

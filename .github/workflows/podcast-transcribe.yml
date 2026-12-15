@@ -176,6 +176,8 @@ jobs:
     concurrency:
       group: commit-transcripts-${{ github.repository }}
       cancel-in-progress: false
+      # 続けて起きた文字起こしの書き込みを、古い待ちを消さずに順に流す（sieve.yml と同じ）
+      queue: max
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
