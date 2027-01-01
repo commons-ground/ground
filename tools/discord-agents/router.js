@@ -145,6 +145,7 @@ async function welcomeOnApproval(env, d) {
 //   - 1日たっても篩のカードになっていない〔提案〕の Issue（篩が「成功」でも成果が出ていないとき）
 //   - 門番（guard）の成功の記録なしに入った PR（安全策が本当に走っているか）
 //   - 起動に失敗した（startup_failure）実行が、この1日にあるか（ground・winegrowers）
+//   - 途中で落ちた（failure）実行が、この1日にあるか。プルリクエストの検査は除く（落ちるのがふつうで、止まれば上の「1日以上動きのない」に出る）
 //   - 知らせを出した日は、コモンズのAIに一次調査を頼み、知らせへの返信で答えさせる（COMMONS_AI があるとき）。見直し日を過ぎた試行があれば、印の記録から判定案も出させる
 //   - 見張り（core の scout）が20日以上回っていない（docs/scout/ledger.md の「最後に回った日」）
 // 変数 HEALTH_CHANNEL（任意）で知らせる先のチャンネル名を変えられる
@@ -175,6 +176,7 @@ async function healthCheck(env) {
   await part("prs", () => checkPulls());
   await part("guard", () => checkGuardRan());
   await part("startup", () => checkStartupFailures());
+  await part("failed", () => checkFailedRuns());
   await part("trials", () => checkTrials(date));
   await part("sieve", () => checkSieveOutcome());
   await part("scout", () => checkScout(date));
@@ -319,6 +321,29 @@ async function checkStartupFailures() {
     if (!res.ok) throw new Error(`${repo} runs ${res.status}`);
     const runs = ((await res.json()).workflow_runs || []).filter((r) => Date.now() - Date.parse(r.created_at) < DAY);
     if (runs.length) out.push(`🛑 ${repo.split("/")[1]} で、この1日に ${runs.length} 件の実行が起動に失敗した（例：${runs[0].name}）→ ${runs[0].html_url}`);
+  }
+  return out;
+}
+
+// 途中で落ちた実行。篩が続けて落ち、#提案 の提案が9件止まったまま、9日間だれも気づけなかった（2026-12-23）
+async function checkFailedRuns() {
+  const out = [];
+  // 順番待ちや長い実行が、きのうの診断のあとで落ちても拾えるよう、2日前に始まったものから見て、終わった時刻（updated_at）で1日に絞る
+  const since = new Date(Date.now() - 2 * DAY).toISOString().slice(0, 19) + "Z";
+  for (const repo of HEALTH_REPOS) {
+    const res = await fetch(`https://api.github.com/repos/${repo}/actions/runs?status=failure&created=${encodeURIComponent(">=" + since)}&per_page=100`, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "discord-agents" },
+    });
+    if (!res.ok) throw new Error(`${repo} failed runs ${res.status}`);
+    const byName = {};
+    for (const r of (await res.json()).workflow_runs || []) {
+      if (/^pull_request/.test(r.event) || Date.now() - Date.parse(r.updated_at) >= DAY) continue;
+      (byName[r.name] ||= []).push(r);
+    }
+    for (const [name, runs] of Object.entries(byName)) {
+      const lost = name.startsWith("sieve") ? "。そのあいだの提案は運ばれていないかも" : "";
+      out.push(`💥 ${repo.split("/")[1]} の ${name} が、この1日に ${runs.length} 回落ちた${lost} → ${runs[0].html_url}`);
+    }
   }
   return out;
 }
