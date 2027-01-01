@@ -165,14 +165,32 @@ jobs:
           SIEVE_CROSS_TOKEN: ${{ steps.crosstoken.outputs.token }}
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-          # Discord の中継（GitHub アプリ Commons Agents）が送る repository_dispatch を通す。discord-agent.yml と同じ
-          allowed_bots: commons-agents
+          # Discord の中継（GitHub アプリ Commons Agents）が送る repository_dispatch を通す。discord-agent.yml と同じ。
+          # github-actions は、AI の返事の〔覚えておく〕を渡す sieve-remember（discord-ai-member.yml の remember）の送り主。
+          # 無いと「non-human actor」で必ず落ちる（2026-12-23）
+          allowed_bots: commons-agents,github-actions
           claude_args: ${{ steps.prep.outputs.args }}
           plugin_marketplaces: ${{ steps.prep.outputs.marketplaces }}
           plugins: ${{ steps.prep.outputs.plugins }}
           prompt: |
             篩の仕事です。.sieve/event.json の出来事を、core:sieve の手順で1件ぶん進めてください。
             手順と決まりは、システムプロンプトの「篩の仕事」にあります。
+
+      - name: 落ちた理由を書き残す（エラーの文だけ。Claude の出力は残さない）
+        if: always() && steps.claude.outcome == 'failure'
+        env:
+          F: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          # action は result の文を隠すので、「is_error:true」としか残らず原因が分からない（2026-12-23、9件が理由不明のまま止まった）。
+          # モデルが1回も答えていない（費用0）か、決まったエラーの言い回しで始まるときだけ、先頭の1行を出す。
+          # それ以外は提案の中身が混ざるおそれがあるので、出さない
+          [ -n "$F" ] && [ -f "$F" ] || { echo "::error::Claude が動き出す前に落ちた。理由は上の action のログにある"; exit 0; }
+          WHY=$(jq -r '[.[] | select(.type == "result")] | last // {} | ((.result // ((.errors // []) | join(" / "))) | tostring | (split("\n")[0] // "") | .[0:300]) as $t
+            | if $t == "" then "理由の文が無い（\(.subtype // "結果なし")）"
+              elif (.total_cost_usd == 0) or ($t | test("^(API Error|Credit balance|Invalid API key|Could not resolve auth|Your organization|This organization|Your ANTHROPIC_API_KEY|You.ve hit|There.s an issue with the selected model|Model |Prompt is too long)")) then $t
+              else "決まったエラーの文ではないので出さない（\(.subtype // "種類なし")、\(.num_turns // 0) 往復、\($t | length) 字）" end' "$F" 2>/dev/null || echo "記録を読めなかった")
+          echo "::error::篩が落ちた理由：$WHY"
+          { echo "### 篩が落ちた理由"; echo "$WHY"; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: はじかれた道具を書き残す（コマンドの頭だけ。中身は残さない）
         if: always() && steps.claude.outputs.execution_file != ''
